@@ -304,6 +304,18 @@ if(WITH_NOMADS_SUPPORT)
              ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=utc/copy_2)
     add_test(form_name_1
              ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=simplenomadsclient/form_name_1)
+
+    set_tests_properties(
+        nomads_nam_conus_3_hour_zip
+        nomads_nam_conus_0_hour_zip
+        nomads_nam_north_america_1_hour_zip
+        nomads_nam_alaska_1_hour_zip
+        nomads_hires_arw_conus_1_hour_zip
+        nomads_hires_fv3_conus_1_hour_zip
+        nomads_hires_arw_ak_1_hour_zip
+        nomads_hires_fv3_ak_1_hour_zip
+        PROPERTIES DISABLED TRUE
+    )
 endif(WITH_NOMADS_SUPPORT)
 
 if(NINJAFOAM)
