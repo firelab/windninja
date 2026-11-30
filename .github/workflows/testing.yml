@@ -37,4 +37,4 @@ jobs:
       
     - name: test
       working-directory: ${{github.workspace}}/build
-      run: echo "${{env.WINDNINJA_DATA}}" && ctest --output-on-failure -E 'landfire|cfg_ucar_ndfd|cfg_ucar_gfs|rtma|cfg_ucar_nam|cfg_wx1_config|cfg_nomads_arw_ak|cfg_nomads_arw_conus|cfg_nomads_nam_ak|cfg_nomads_nam_conus|cfg_nomads_fv3_ak|nomads_fv3_conus'
+      run: echo "${{env.WINDNINJA_DATA}}" && ctest --output-on-failure -E 'landfire|cfg_ucar_ndfd|cfg_ucar_gfs|rtma|cfg_ucar_nam|cfg_wx1_config|cfg_nomads_arw_ak|cfg_nomads_arw_conus|cfg_nomads_nam_ak|cfg_nomads_nam_conus|cfg_nomads_fv3_ak|nomads_fv3_conus|cfg_nomads_nam_na'
