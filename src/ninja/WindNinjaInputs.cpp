@@ -85,6 +85,9 @@ WindNinjaInputs::WindNinjaInputs()
     geoTiffResolution = -1.0;
     geoTiffUnits = lengthUnits::meters;
 
+    huvw0OutFlag =false;
+    huvwOutFlag = false;
+
     wxModelShpOutFlag = false;
     wxModelAsciiOutFlag = false;
     wxModelGeoTiffOutFlag = false;
