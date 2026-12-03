@@ -274,38 +274,6 @@ void calcSubIdx
 {
     Info << "-> Calculating subIndices for '" << scalarFieldName << "..." << endl;
 
-    /*// additional debugging fields, if needed
-    volScalarField layerIdx_parentIdx
-    (
-        IOobject
-        (
-            scalarFieldName+"_parentIdx",
-            runTime.timeName(),
-            mesh,
-            IOobject::NO_READ,
-            IOobject::AUTO_WRITE
-        ),
-        mesh,
-        dimensionedScalar("default", dimless, -1.0)
-    );
-    volScalarField layerIdx_subIdx
-    (
-        IOobject
-        (
-            scalarFieldName+"_subIdx",
-            runTime.timeName(),
-            mesh,
-            IOobject::NO_READ,
-            IOobject::AUTO_WRITE
-        ),
-        mesh,
-        dimensionedScalar("default", dimless, 0.0)
-    );
-    forAll(layerIdx_parentIdx, celli)
-    {
-        layerIdx_parentIdx[celli] = parentCells[celli];
-    }*/
-
     // setup the map of parentIdx to subIdx
     List<DynamicList<label>> parentToSubCells_full(parentCells.size());  // only the outer size is known so far
     label nSubCellParents = 0;
@@ -341,7 +309,14 @@ void calcSubIdx
     label nRoundsRefinement;
     calcStepSizeAndNRoundsRefinement(mesh, runTime, stepSize, nRoundsRefinement);
 
-    const vectorField& cellCentres = mesh.C();
+    const labelUList& own = mesh.faceOwner();
+    const labelUList& nei = mesh.faceNeighbour();
+    const cellList& cells = mesh.cells();
+    const polyBoundaryMesh& patches = mesh.boundaryMesh();
+    label seedPatchID = mesh.boundaryMesh().findPatchID(seedPatchName);
+
+    // Snapshot unmodified parent-mapped layerIdx before adding stepSize
+    scalarField baseLayerIdx(layerIdx.internalField());
 
     // sort each of the 8 subCells of a given parentIdx into its own i,j,k order
     forAll(parentToSubCells_partial, parentIdx)
@@ -349,92 +324,94 @@ void calcSubIdx
         // grab the list of new mesh cell IDs belonging to this refined parent
         DynamicList<label>& subCells = parentToSubCells_partial[parentIdx];
 
-        //// trying an interesting idea, find the centroid (average center) of the list of subCells, so like an indirect cell normalization idea/trick.
-        //// then, sort the subCells in a given direction, by whether they are before (i,j,k of 0) or after (i,j,k of 1) the centroid.
-        ////
-        //// huh, that worked!! until I hit the more steep cases. Looks like sorting within a small local area breaks down, when mixing upslope and downslope within the cell area, can't tell upslope from downslope. well for x and y this is more of a tilt/distortion problem, but similar idea. I tried correcting with a local zMin, but that doesn't differentiate upslope vs downslope well enough either.
-        //// so probably going to have to work out another method that doesn't involve sorting. Dang.
-        //// well, at least it worked close enough, until bell_steep.tif and somewhat until big_butte_small.tif
-        point parentCenter = Zero;
-        forAll(subCells, subIdx)
-        {
-            point current_cellCenter = cellCentres[subCells[subIdx]];
-            parentCenter += current_cellCenter;
-        }
-        parentCenter /= subCells.size();
-
-        /*// Give each sub-cell a clean integer key (0 or 1) relative to the parent/centroid center
-        std::sort(subCells.begin(), subCells.end(), [&cellCentres, &parentCenter](label cellA, label cellB)
-        {
-            const point& cA = cellCentres[cellA];
-            const point& cB = cellCentres[cellB];
-
-            label ixA = (cA.x() >= parentCenter.x()) ? 1 : 0;
-            label ixB = (cB.x() >= parentCenter.x()) ? 1 : 0;
-            if (ixA != ixB) return ixA < ixB;
-
-            label iyA = (cA.y() >= parentCenter.y()) ? 1 : 0;
-            label iyB = (cB.y() >= parentCenter.y()) ? 1 : 0;
-            if (iyA != iyB) return iyA < iyB;
-
-            label izA = (cA.z() >= parentCenter.z()) ? 1 : 0;
-            label izB = (cB.z() >= parentCenter.z()) ? 1 : 0;
-            return izA < izB;
-        });*/
-
         forAll(subCells, subIdx)
         {
             // Grab the exact cell location in the current mesh
             label meshCellI = subCells[subIdx];
+            scalar parentVal = baseLayerIdx[meshCellI];
+            label side = -1;
 
-            /*// now use the integer key (0 or 1, before or after the parent/centroid center) to pull out the various idx values
-            if(scalarFieldName == "xLayerIdx")
-            {
-                const label ix = (subIdx >> 2) & 1;
-                layerIdx[meshCellI] += stepSize * ix;
-            }
-            else if(scalarFieldName == "yLayerIdx")
-            {
-                const label iy = (subIdx >> 1) & 1;
-                layerIdx[meshCellI] += stepSize * iy;
-            }
-            else if(scalarFieldName == "zLayerIdx")
-            {
-                const label iz = subIdx & 1;
-                layerIdx[meshCellI] += stepSize * iz;
-            }*/
+            const cell& cFaces = cells[meshCellI];
 
-            /*// make sure to set the additional debugging fields if present
-            // to print these pre-sorting, just comment out the sorting method above.
-            layerIdx_parentIdx[meshCellI] = parentIdx;
-            layerIdx_subIdx[meshCellI] = subIdx;*/
+            //
+            // each subIdx cell has 3 faces shared by a different subIdx of the same parentIdx, in which nbrVal == parentVal,
+            // and 3 faces shared by neighbor cells with differing parentIdx, in which only 1 of those faces is aligned in the direction of the meshWave,
+            // so only 1 of those faces has differing nbrVal and parentVal, either greater or smaller
+            // so out of all 6 internalFaces, only 1 of the faces should update the count
+            // OR neighboring faces are NOT internalFaces, but are boundary patch faces
+            // in which case, boundary patch faces not aligned with the meshWave direction can be ignored,
+            // even if the cell is on a corner where it has 2 non-internalFaces of differing patches
+            // this is because in the direction of the meshWave, 1 of the non-internalFaces is of the seedPatch list of faces,
+            // or NONE of the non-internalFaces is of the seedPatch list of faces,
+            // so the criteria is, if a non-internalFace is ever found to be a seedPatch face, then it is the decreasing meshWave direction,
+            // and if NONE of the non-internalFaces are found to be a seedPatch face, or it finds an internalFace in which nbrVal != parentVal,
+            // then it is the increasing meshWave direction.
+            //
+            // So, it might not look like it, but the logic DOES come out to be mutually exclusive, "side" never ends with the initial default value of -1.
+            // the trick comes from where the breaks are, notice no break for the non-seed non-internalFaces patch faces case,
+            // so that it can still settle on an internalFace logic if needed, but still have the option of ending having searched all the non-internalFaces patch types as well.
+            // the logic also works out because of the various pathways of the logic vs the physical combination of meshWave direction and neighbor face combinations.
+            //
+            // this also works because cells split into just 8 cells, 2 per direction, the logic would probably get more complicated if the split were different
+            //
 
-            //// apparently because of the nature of only 2x2 splits, can skip the above sort, and just use this method to organize the subIdx
-            //// looks to be working actually, though less so for iz. The only issue left, is, hrm, how to deal with the z not sorting properly upwind vs downwind slopes
-            const point& c = cellCentres[meshCellI];
-            const label ix = (c.x() >= parentCenter.x()) ? 1 : 0;
-            const label iy = (c.y() >= parentCenter.y()) ? 1 : 0;
-            const label iz = (c.z() >= parentCenter.z()) ? 1 : 0;
-            // Canonical octant index 0..7 (no sorting needed)
-            /*layerIdx_subIdx[meshCellI] = 4*ix + 2*iy + iz;*/
-            if(scalarFieldName == "xLayerIdx")
+            // Check internal faces against neighbor parent layerIdx
+            forAll(cFaces, fI)
             {
-                layerIdx[meshCellI] += stepSize * ix;
+                label faceI = cFaces[fI];
+                if(mesh.isInternalFace(faceI))
+                {
+                    label nbrCell = (own[faceI] == meshCellI) ? nei[faceI] : own[faceI];
+                    scalar nbrVal = baseLayerIdx[nbrCell];
+
+                    if(nbrVal > parentVal + SMALL)
+                    {
+                        side = 1;
+                        break;
+                    }
+                    else if(nbrVal < parentVal - SMALL)
+                    {
+                        side = 0;
+                        break;
+                    }
+                }
             }
-            else if(scalarFieldName == "yLayerIdx")
+
+            // Fallback if cell is on an outer domain boundary
+            if(side == -1)
             {
-                layerIdx[meshCellI] += stepSize * iy;
+                forAll(cFaces, fI)
+                {
+                    label faceI = cFaces[fI];
+                    if(!mesh.isInternalFace(faceI))
+                    {
+                        label pID = patches.whichPatch(faceI);
+                        if(pID == seedPatchID)
+                        {
+                            side = 0;
+                            break;
+                        }
+                        else if(!isA<emptyPolyPatch>(patches[pID]))
+                        {
+                            // Opposite outer boundary (e.g. east_face, north_face, maxZ)
+                            // Note: only trigger if this boundary is actually perpendicular to this wave!
+                            side = 1;
+                        }
+                    }
+                }
             }
-            else if(scalarFieldName == "zLayerIdx")
+
+            //// doesn't occur for missoula_valley.tif, nor for flat_test.tif, nor for big_butte_small.tif, nor for bell_steep.tif
+            //// looking above, the set of conditions aren't quite directly looking mutually exclusive, but it DOES look to be mutually exclusive overall. Hrm.
+            if(side < 0)
             {
-                layerIdx[meshCellI] += stepSize * iz;
+                Info << "subIdx =" << subIdx << ", side == 0" << endl;
+                side = 0;
             }
+
+            layerIdx[meshCellI] += stepSize * side;
         }
     }
-
-    /*// uncomment out if using/printing the debugging fields
-    layerIdx_parentIdx.write();
-    layerIdx_subIdx.write();*/
 }
 
 // Map from parent cells using an already-loaded cellMap
@@ -757,14 +734,13 @@ int main(int argc, char *argv[])
             // Load cellMap ONCE
             labelIOList parentCells(cellMapHeader);
 
-            // Always calculate Z from minZ so zLayerIdx == 1 tracks the exact ground layer for refineMesh
-            // yeah, never do a 1 to 1 copy of it for these methods, needs to be recalculated from scratch each time
-            // maybe if the sort had worked, but it didn't, so have to live with the meshWave for zLayerIdx
+            /*// never do a 1 to 1 copy of zLayerIdx, needs to be recalculated from scratch each time, or mapped
+            // originally, I had been testing without mapping the zLayerIdx, but in the end, the new mapping method worked correctly for zLayerIdx as well
             Info << "\n--- Running Topological FaceCellWave for zLayerIdx for time '" << times[i].name() << "' ---" << endl;
-            calculateDirectionalWave(mesh, runTime, "minZ", "zLayerIdx");
+            calculateDirectionalWave(mesh, runTime, "minZ", "zLayerIdx");*/
 
             // use the cellMap to map the various layerIdx from parentIdx to subIdx locations
-            ////mapLayerFromParent(mesh, runTime, prevTime, parentCells, "minZ", "zLayerIdx");
+            mapLayerFromParent(mesh, runTime, prevTime, parentCells, "minZ", "zLayerIdx");
             mapLayerFromParent(mesh, runTime, prevTime, parentCells, "west_face", "xLayerIdx");
             mapLayerFromParent(mesh, runTime, prevTime, parentCells, "south_face", "yLayerIdx");
         }

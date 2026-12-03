@@ -1689,6 +1689,13 @@ void NinjaFoam::RefineSurfaceLayer()
     CopyFile(pszInput, pszOutput, "$zout$", CPLSPrintf("%.2f", (bbox[5] - 10)));
     CopyFile(pszInput, pszOutput, "$nearDistance$", CPLSPrintf("%.2f", finalFirstCellHeight)); //refines cells within this distance from the ground
     
+    double layerIdxMin = 0.50;
+    double layerIdxMax = 1.50;
+    CopyFile(pszInput, pszOutput, "$layerIdxMin$", CPLSPrintf("%.2f", layerIdxMin));
+    CopyFile(pszInput, pszOutput, "$layerIdxMax$", CPLSPrintf("%.2f", layerIdxMax));
+    //double oldLayerIdxMin = layerIdxMin; // only the max needs to change each refinement, for the current setup
+    double oldLayerIdxMax = layerIdxMax;
+
     input.Com->ninjaCom(ninjaComClass::ninjaNone, "Refining surface cells in mesh...");
     
     /*----------------------------------------------*/
@@ -1722,6 +1729,12 @@ void NinjaFoam::RefineSurfaceLayer()
         finalFirstCellHeight /= 2.0; //keep track of first cell height
         //meshResolution /= 2.0;
         
+        //oldLayerIdxMin = layerIdxMin;
+        //layerIdxMin /= 2.0;
+        oldLayerIdxMax = layerIdxMax;
+        ////layerIdxMax /= 2.0;
+        layerIdxMax = (layerIdxMax - 1.0) / 2.0 + 1.0;
+
         //update dict files
         UpdateSimpleFoamControlDict();
         UpdateTimeDirFiles();
@@ -1734,6 +1747,12 @@ void NinjaFoam::RefineSurfaceLayer()
         CopyFile(pszInput, pszOutput, 
                 CPLSPrintf("nearDistance    %.2f", oldFirstCellHeight),
                 CPLSPrintf("nearDistance    %.2f", finalFirstCellHeight));
+        //CopyFile(pszInput, pszOutput,
+        //        CPLSPrintf("min     %.2f", oldLayerIdxMin),
+        //        CPLSPrintf("min     %.2f", layerIdxMin));
+        CopyFile(pszInput, pszOutput,
+                CPLSPrintf("max     %.2f", oldLayerIdxMax),
+                CPLSPrintf("max     %.2f", layerIdxMax));
         
         CPLDebug("NINJAFOAM", "finalFirstCellHeght = %f", finalFirstCellHeight);
 
