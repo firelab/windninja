@@ -354,8 +354,6 @@ void calcSubIdx
             //
             // this also works because cells split into just 8 cells, 2 per direction, the logic would probably get more complicated if the split were different
             //
-
-            // Check internal faces against neighbor parent layerIdx
             forAll(cFaces, fI)
             {
                 label faceI = cFaces[fI];
@@ -374,39 +372,32 @@ void calcSubIdx
                         side = 0;
                         break;
                     }
+                    //else
+                    //{
+                    //    // do nothing
+                    //    // nbrVal == parentVal, either because the face is not aligned with the meshWave direction,
+                    //    // or because the neighbor cell to the face is a subIdx of the same parentIdx
+                    //}
                 }
-            }
-
-            // Fallback if cell is on an outer domain boundary
-            if(side == -1)
-            {
-                forAll(cFaces, fI)
+                else // if(!mesh.isInternalFace(faceI))
                 {
-                    label faceI = cFaces[fI];
-                    if(!mesh.isInternalFace(faceI))
+                    label pID = patches.whichPatch(faceI);
+                    if(pID == seedPatchID)
                     {
-                        label pID = patches.whichPatch(faceI);
-                        if(pID == seedPatchID)
-                        {
-                            side = 0;
-                            break;
-                        }
-                        else if(!isA<emptyPolyPatch>(patches[pID]))
-                        {
-                            // Opposite outer boundary (e.g. east_face, north_face, maxZ)
-                            // Note: only trigger if this boundary is actually perpendicular to this wave!
-                            side = 1;
-                        }
+                        // if it ever finds a non-internalFace that is a seedPatch face, it is in the decreasing meshWave direction
+                        side = 0;
+                        break;
+                    }
+                    else if(!isA<emptyPolyPatch>(patches[pID]))
+                    {
+                        // Opposite outer boundary (e.g. east_face, north_face, maxZ)
+                        // also triggers on boundaries not aligned with the meshWave, but cells to the side
+                        // will always have internalFaces that will overwrite or supercede this boundaryPatch trigger
+                        // and cells opposite of the meshWave seedPatch are in the increasing meshWave direction
+                        // corner cells either have a seedPatch face, or they have NO seedPatch faces
+                        side = 1;
                     }
                 }
-            }
-
-            //// doesn't occur for missoula_valley.tif, nor for flat_test.tif, nor for big_butte_small.tif, nor for bell_steep.tif
-            //// looking above, the set of conditions aren't quite directly looking mutually exclusive, but it DOES look to be mutually exclusive overall. Hrm.
-            if(side < 0)
-            {
-                Info << "subIdx =" << subIdx << ", side == 0" << endl;
-                side = 0;
             }
 
             layerIdx[meshCellI] += stepSize * side;
