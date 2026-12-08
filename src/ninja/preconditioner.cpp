@@ -245,9 +245,9 @@ void Preconditioner::mkl_dcsrsv(char *transa, int *m, double *alpha, char *matde
 	//Case 2:
 	}else if(*transa=='n' && matdescra[0]=='t' && matdescra[1]=='u' && matdescra[2]=='n' && matdescra[3]=='c')
 	{
-    for (i = *m - 1; i >= 0; i--) {
+    for (i = *m - 1; i >= 0; i--) { //loop up rows
       double value = x[i];
-      for (j = pntrb[i] + 1; j < pntre[i]; j++)
+      for (j = pntrb[i] + 1; j < pntre[i]; j++) //don't includde diagonal in loop
         value -= val[j] * y[indx[j]];
       y[i] = value / val[pntrb[i]];
     }
