@@ -191,6 +191,16 @@ if(MSVC)
     )
 endif()
 
+option(WINDNINJA_EXPERIMENTAL_STENCIL "Build the opt-in structured CPU solver prototype" OFF)
+if(WINDNINJA_EXPERIMENTAL_STENCIL)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR NOT OpenMP_CXX_FOUND)
+        message(FATAL_ERROR "The experimental stencil solver requires Linux, GCC and OpenMP")
+    endif()
+    target_sources(ninja PRIVATE stencil_candidate.cpp)
+    target_compile_definitions(ninja PRIVATE WINDNINJA_EXPERIMENTAL_STENCIL)
+    set_property(SOURCE stencil_candidate.cpp APPEND PROPERTY COMPILE_OPTIONS -march=native)
+endif()
+
 target_include_directories(ninja PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}> $<INSTALL_INTERFACE:include>)
 
 

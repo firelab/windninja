@@ -29,6 +29,9 @@
 
 #include "ninja.h"
 #include "huvw_output.h"
+#ifdef WINDNINJA_EXPERIMENTAL_STENCIL
+#include "stencil_candidate.h"
+#endif
 
 extern boost::local_time::tz_database globalTimeZoneDB;
 
@@ -685,6 +688,11 @@ double ninja::getSmallestRadiusOfInfluence()
  */
 bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, int NUMNP, int max_iter, int print_iters, double tol)
 {
+#ifdef WINDNINJA_EXPERIMENTAL_STENCIL
+    if (const char* enabled = std::getenv("WN_LAB_ROW"); enabled && std::strcmp(enabled, "1") == 0)
+        return windninja_row_lab::solve(NUMNP, max_iter, row_ptr, col_ind, A, b, x, tol,
+                                       [this] { checkCancel(); });
+#endif
     //stuff for sparse BLAS MV multiplication
     char transa='n';
     double one=1.E0, zero=0.E0;
