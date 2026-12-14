@@ -292,15 +292,38 @@ if(MOBILE_APP)
 endif(MOBILE_APP)
 
 option(OPENMP_SUPPORT "Build with OpenMP support" ON)
+
 if(OPENMP_SUPPORT)
-    include(FindOpenMP)
-    FIND_PACKAGE(OpenMP)
-    if(OPENMP_FOUND)
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${OpenMP_CXX_FLAGS}")
-    else(OPENMP_FOUND)
-        message(STATUS "OpenMP could not be found on your system, disabling support")
-    endif(OPENMP_FOUND)
-endif(OPENMP_SUPPORT)
+    if(MSVC)
+        # Use the LLVM OpenMP runtime with MSVC
+        find_library(OpenMP_libomp_LIBRARY
+            NAMES libomp omp
+        )
+
+        if(OpenMP_libomp_LIBRARY)
+            add_library(OpenMP::OpenMP_CXX UNKNOWN IMPORTED)
+
+            set_target_properties(OpenMP::OpenMP_CXX PROPERTIES
+                IMPORTED_LOCATION "${OpenMP_libomp_LIBRARY}"
+                INTERFACE_COMPILE_OPTIONS "/openmp:llvm"
+            )
+
+            set(OPENMP_FOUND TRUE)
+            message(STATUS "Using LLVM OpenMP: ${OpenMP_libomp_LIBRARY}")
+        else()
+            message(FATAL_ERROR "LLVM OpenMP runtime (libomp) not found")
+        endif()
+    else()
+        find_package(OpenMP REQUIRED COMPONENTS CXX)
+    endif()
+
+    if(OpenMP_FOUND)
+        message(STATUS "Using system OpenMP")
+    else()
+        message(STATUS "OpenMP could not be found, disabling support")
+        set(OPENMP_SUPPORT=OFF)
+    endif()
+endif()
 
 option(MAKE_DOCS "Build pdf documents using LaTeX" OFF)
 if(MAKE_DOCS)

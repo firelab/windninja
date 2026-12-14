@@ -171,7 +171,7 @@ if(WIN32)
             WIN32_LEAN_AND_MEAN
             NOMINMAX
     )
-    target_link_libraries(WindNinjadll PRIVATE ${LINK_LIBS} $<$<BOOL:${OPENMP_FOUND}>:OpenMP::OpenMP_CXX>)
+    target_link_libraries(WindNinjadll PRIVATE ${LINK_LIBS} OpenMP::OpenMP_CXX)
 else()
     if(APPLE)
         add_library(ninja STATIC ${NINJA_SOURCES})
@@ -180,7 +180,7 @@ else()
     endif()
 endif()
 
-target_link_libraries(ninja ${LINK_LIBS} $<$<BOOL:${OPENMP_FOUND}>:OpenMP::OpenMP_CXX>)
+target_link_libraries(ninja ${LINK_LIBS} OpenMP::OpenMP_CXX)
 
 
 if(MSVC)
