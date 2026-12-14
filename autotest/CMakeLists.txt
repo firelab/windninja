@@ -53,6 +53,9 @@ set(TEST_SOURCES test_main.cpp
                  test_stl.cpp
                  test_rmtree.cpp
                  test_utm.cpp)
+if(WINDNINJA_EXPERIMENTAL_STENCIL)
+    set(TEST_SOURCES ${TEST_SOURCES} test_stencil_candidate.cpp)
+endif()
 if(WITH_LCP_CLIENT)
     set(TEST_SOURCES ${TEST_SOURCES} test_landfireclient.cpp)
 endif(WITH_LCP_CLIENT)
@@ -335,6 +338,10 @@ add_test(rmtree_sym_2
          ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=rmtree/rmtree_sym_2)
 add_test(rmtree_sym_3
          ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=rmtree/rmtree_sym_3)
+if(WINDNINJA_EXPERIMENTAL_STENCIL)
+    add_test(test_stencil_candidate
+             ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=stencil_candidate/*)
+endif()
 if(RUN_CFG_TESTS)
     message(STATUS "Generating cli tests...")
     file(GLOB cfgtests ${PROJECT_SOURCE_DIR}/autotest/config/pass/*.cfg)
