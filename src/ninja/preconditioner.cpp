@@ -247,7 +247,7 @@ void Preconditioner::mkl_dcsrsv(char *transa, int *m, double *alpha, char *matde
 	{
     for (i = *m - 1; i >= 0; i--) { //loop up rows
       double value = x[i];
-      for (j = pntrb[i] + 1; j < pntre[i]; j++) //don't includde diagonal in loop
+      for (j = pntrb[i] + 1; j < pntre[i]; j++) //don't include diagonal in loop
         value -= val[j] * y[indx[j]];
       y[i] = value / val[pntrb[i]];
     }
