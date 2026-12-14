@@ -131,8 +131,20 @@ bool Preconditioner::solve(double *r, double *z, int *row_ptr, int *col_ind)
 		{
 			const int diagonal = row_ptr[i];
 			double value = z[i] / ssorValues[diagonal];
-			for(int j=diagonal+1; j<row_ptr[i+1]; j++)
-				value -= ssorValues[j]*z[col_ind[j]];
+			// Independent sums shorten the dependency chain within the row.
+			double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0;
+			const int end = row_ptr[i+1];
+			int j = diagonal + 1;
+			for (; end - j >= 4; j += 4)
+			{
+				sum0 += ssorValues[j] * z[col_ind[j]];
+				sum1 += ssorValues[j+1] * z[col_ind[j+1]];
+				sum2 += ssorValues[j+2] * z[col_ind[j+2]];
+				sum3 += ssorValues[j+3] * z[col_ind[j+3]];
+			}
+			value -= (sum0 + sum1) + (sum2 + sum3);
+			for (; j < end; ++j)
+				value -= ssorValues[j] * z[col_ind[j]];
 			z[i] = value;
 		}
 
