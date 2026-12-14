@@ -690,8 +690,10 @@ bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, i
 {
 #ifdef WINDNINJA_EXPERIMENTAL_STENCIL
     if (const char* enabled = std::getenv("WN_LAB_ROW"); enabled && std::strcmp(enabled, "1") == 0)
-        return windninja_row_lab::solve(NUMNP, max_iter, row_ptr, col_ind, A, b, x, tol,
-                                       [this] { checkCancel(); });
+        if (windninja_row_lab::supports(NUMNP, row_ptr, col_ind) &&
+            windninja_row_lab::solve(NUMNP, max_iter, row_ptr, col_ind, A, b, x, tol,
+                                    [this] { checkCancel(); }))
+            return true;
 #endif
     //stuff for sparse BLAS MV multiplication
     char transa='n';

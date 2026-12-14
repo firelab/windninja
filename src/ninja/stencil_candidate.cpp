@@ -16,6 +16,7 @@
 
 namespace windninja_row_lab {
 namespace {
+struct UnsupportedLayout final {};
 struct Input {
     int n,maxits;
     std::span<const int> rows,cols;
@@ -40,10 +41,10 @@ struct Grid {
             int nx = f.cols[f.rows[i]+3]-i;
             int p = f.cols[f.rows[i]+9]-i;
             if (nx < 3 || p % nx || f.n % p || p / nx < 3)
-                throw std::runtime_error("Unsupported structured grid");
+                throw UnsupportedLayout{};
             return {nx,p/nx,f.n/p};
         }
-        throw std::runtime_error("No full stencil row");
+        throw UnsupportedLayout{};
     }
 };
 
@@ -81,7 +82,7 @@ struct Operator {
             }
             while(k<14) dir(k++)[i]=0.0;
         }
-        if(invalid) throw std::runtime_error("Non-stencil edge");
+        if(invalid) throw UnsupportedLayout{};
     }
     double* dir(int d) { return a.get()+(size_t)d*(n+pad)+pad; }
     const double* dir(int d) const { return a.get()+(size_t)d*(n+pad)+pad; }
@@ -266,8 +267,37 @@ int cg(const Input& f,const Operator& a,Prec& m,V& solution,double tol,const std
 
 } // namespace
 
+bool supports(int n,const int* rows,const int* cols) noexcept {
+    if(n<=0 || !rows || !cols) return false;
+    int nx=0,p=0;
+    for(int i=0;i<n;++i) {
+        if(rows[i+1]-rows[i]!=14) continue;
+        nx=cols[rows[i]+3]-i;
+        p=cols[rows[i]+9]-i;
+        break;
+    }
+    if(nx<3 || p<=0 || p%nx || n%p || p/nx<3) return false;
+    const Grid g{nx,p/nx,n/p};
+    const auto off=g.offsets();
+    for(int i=0;i<n;++i) {
+        int k=0;
+        const int ix=i%nx,iy=(i/nx)%g.ny;
+        const bool edge=ix==0 || ix==nx-1 || iy==0 || iy==g.ny-1;
+        for(int j=rows[i];j<rows[i+1];++j) {
+            const int d=cols[j]-i;
+            while(k<14 && off[k]<d) ++k;
+            if(k==14 || off[k]!=d || (edge &&
+                (std::abs(ix-cols[j]%nx)>1 || std::abs(iy-(cols[j]/nx)%g.ny)>1 ||
+                 std::abs(i/p-cols[j]/p)>1))) return false;
+            ++k;
+        }
+    }
+    return true;
+}
+
 bool solve(int n,int maxits,const int* rows,const int* cols,const double* a,const double* b,
            double* x,double tolerance,const std::function<void()>& cancel) {
+    try {
     Input f{n,maxits,{rows,(size_t)n+1},{cols,(size_t)rows[n]},
             {a,(size_t)rows[n]},{b,(size_t)n},{x,(size_t)n}};
     Operator op(f);
@@ -276,7 +306,11 @@ bool solve(int n,int maxits,const int* rows,const int* cols,const double* a,cons
     RowWaveMixed<float> precond(op,8,1);
     V solution;
     const int iterations=cg(f,op,precond,solution,tolerance,cancel);
+    if(iterations>=maxits) return false;
     std::copy_n(solution.data(),n,x);
-    return iterations<maxits;
+    return true;
+    } catch(const UnsupportedLayout&) {
+        return false;
+    }
 }
 }
