@@ -7,6 +7,9 @@ sudo apt install -y pkg-config \
                     libboost-test-dev \
                     libshp-dev
 
+# Install LLVM OpenMP
+sudo apt install -y libomp-dev
+
 # Install qt6 
 sudo apt install -y qt6-base-dev qt6-webengine-dev
 
