@@ -34,7 +34,6 @@ Preconditioner::Preconditioner()
 	NUMNP = 0;
 	D = NULL;
 	ssorValues = NULL;
-	scratch = NULL;
 	w = 1.0;
 }
 
@@ -45,9 +44,6 @@ Preconditioner::~Preconditioner()
 
 	if(ssorValues)
 		delete[] ssorValues;
-
-	if(scratch)
-		delete[] scratch;
 }
 
 bool Preconditioner::initialize(int numnp, double *A, int *row_ptr, int *col_ind, int preconditionerType, char *matdescra)
@@ -90,7 +86,6 @@ bool Preconditioner::initialize(int numnp, double *A, int *row_ptr, int *col_ind
 		NUMNP = numnp;
 
 		ssorValues = new double[row_ptr[NUMNP]];
-		scratch = new double[NUMNP];
 
 		// If B is the strict upper triangle, T = I + w D^-1 B gives M = T^T D T.
 		// T has a unit diagonal, so store D itself in the diagonal slots.
@@ -121,19 +116,21 @@ bool Preconditioner::solve(double *r, double *z, int *row_ptr, int *col_ind)
 		return true;
 	}else if(preConditionerType == SSOR)
 	{
-		// Solve T^T * scratch = r using the strict upper entries as a scatter.
-		cblas_dcopy(NUMNP, r, 1, scratch, 1);
+		// Solve T^T * z = r using the strict upper entries as a scatter.
+		cblas_dcopy(NUMNP, r, 1, z, 1);
 		for(int i=0; i<NUMNP; i++)
 		{
+			const double rowValue = z[i];
 			for(int j=row_ptr[i]+1; j<row_ptr[i+1]; j++)
-				scratch[col_ind[j]] -= scratch[i]*ssorValues[j];
+				z[col_ind[j]] -= rowValue*ssorValues[j];
 		}
 
-		// Solve T * z = D^-1 * scratch using the same entries as a gather.
+		// Overwrite the forward solution in reverse order. Each upper
+		// off-diagonal entry only reads a row that has already been solved.
 		for(int i=NUMNP-1; i>=0; i--)
 		{
 			const int diagonal = row_ptr[i];
-			double value = scratch[i] / ssorValues[diagonal];
+			double value = z[i] / ssorValues[diagonal];
 			for(int j=diagonal+1; j<row_ptr[i+1]; j++)
 				value -= ssorValues[j]*z[col_ind[j]];
 			z[i] = value;
