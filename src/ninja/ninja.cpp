@@ -29,9 +29,6 @@
 
 #include "ninja.h"
 #include "huvw_output.h"
-#ifdef WINDNINJA_SOLVER_RESEARCH
-#include "../../research/solver/fixture.h"
-#endif
 
 extern boost::local_time::tz_database globalTimeZoneDB;
 
@@ -449,11 +446,6 @@ do
 /*  CALL SOLVER                             */
 /*  ----------------------------------------*/
 
-#ifdef WINDNINJA_SOLVER_RESEARCH
-        if (const char* path = std::getenv("WINDNINJA_SOLVER_CAPTURE"))
-            solver_research::capture(path, mesh.NUMNP, row_ptr, col_ind,
-                                     SK, RHS, PHI, MAXITS, print_iters, stop_tol);
-#endif
 		input.Com->ninjaCom(ninjaComClass::ninjaNone, "Solving...");
 		#ifdef _OPENMP
 			startSolve = omp_get_wtime();
