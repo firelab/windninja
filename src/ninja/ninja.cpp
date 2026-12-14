@@ -29,6 +29,9 @@
 
 #include "ninja.h"
 #include "huvw_output.h"
+#ifdef WINDNINJA_SOLVER_RESEARCH
+#include "../../research/solver/fixture.h"
+#endif
 
 extern boost::local_time::tz_database globalTimeZoneDB;
 
@@ -446,6 +449,11 @@ do
 /*  CALL SOLVER                             */
 /*  ----------------------------------------*/
 
+#ifdef WINDNINJA_SOLVER_RESEARCH
+        if (const char* path = std::getenv("WINDNINJA_SOLVER_CAPTURE"))
+            solver_research::capture(path, mesh.NUMNP, row_ptr, col_ind,
+                                     SK, RHS, PHI, MAXITS, print_iters, stop_tol);
+#endif
 		input.Com->ninjaCom(ninjaComClass::ninjaNone, "Solving...");
 		#ifdef _OPENMP
 			startSolve = omp_get_wtime();
@@ -751,6 +759,32 @@ bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, i
         return true;
     }
 
+    // Index the mirrored entries by destination row for the CG matvecs.
+    std::vector<int> lowerRowPtr(static_cast<std::size_t>(NUMNP) + 1, 0);
+    for (int row = 0; row < NUMNP; ++row)
+    {
+        for (int entry = row_ptr[row] + 1; entry < row_ptr[row + 1]; ++entry)
+            ++lowerRowPtr[col_ind[entry] + 1];
+    }
+    for (int row = 0; row < NUMNP; ++row)
+        lowerRowPtr[row + 1] += lowerRowPtr[row];
+
+    const int lowerNnz = lowerRowPtr.back();
+    const std::unique_ptr<int[]> lowerColInd(new int[lowerNnz]);
+    const std::unique_ptr<double[]> lowerValues(new double[lowerNnz]);
+    {
+        std::vector<int> next = lowerRowPtr;
+        for (int row = 0; row < NUMNP; ++row)
+        {
+            for (int entry = row_ptr[row] + 1; entry < row_ptr[row + 1]; ++entry)
+            {
+                const int dest = next[col_ind[entry]]++;
+                lowerColInd[dest] = row;
+                lowerValues[dest] = A[entry];
+            }
+        }
+    }
+
     //start iterating---------------------------------------------------------------------------------------
     for (int i = 1; i <= max_iter; i++)
     {
@@ -772,8 +806,19 @@ bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, i
                 p[j] = z[j] + beta*p[j];
         }
 
-        //matrix vector multiplication!!!		q = A*p;
-        mkl_dcsrmv(&transa, &NUMNP, &NUMNP, &one, matdescra, A, col_ind, row_ptr, &row_ptr[1], p, &zero, q);
+        // Compute q = A*p in the original per-row summation order.
+#pragma omp parallel for schedule(static)
+        for (int row = 0; row < NUMNP; ++row)
+        {
+            const int diagonal = row_ptr[row];
+            double sum = 0.0;
+            sum += A[diagonal] * p[row];
+            for (int entry = diagonal + 1; entry < row_ptr[row + 1]; ++entry)
+                sum += A[entry] * p[col_ind[entry]];
+            for (int entry = lowerRowPtr[row]; entry < lowerRowPtr[row + 1]; ++entry)
+                sum += lowerValues[entry] * p[lowerColInd[entry]];
+            q[row] = sum;
+        }
 
         alpha = rho / cblas_ddot(NUMNP, p, 1, q, 1);
         //alpha = rho / dot(NUMNP, p, q);
