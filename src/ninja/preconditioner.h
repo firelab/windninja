@@ -67,7 +67,6 @@ private:
 	int preConditionerType;
 	double *D;	//This is the inverse of the diagonal for Jacobi preconditioning, ie M^(-1)
 	double *ssorValues;	//Original diagonal and row-normalized strict upper triangle in A's CSR layout
-	double *scratch;	//This is a vector used for intermediate computations in the SSOR preconditioner
 	double w;	//omega used in the SSOR preconditioner
 
 	void cblas_dcopy(const int N, const double *X, const int incX, double *Y, const int incY);
