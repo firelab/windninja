@@ -66,20 +66,10 @@ private:
 	int NUMNP;
 	int preConditionerType;
 	double *D;	//This is the inverse of the diagonal for Jacobi preconditioning, ie M^(-1)
-	double *Lt, *U;	//These are the upper and lower triangular matrices for the SSOR preconditioner
+	double *ssorValues;	//Original diagonal and row-normalized strict upper triangle in A's CSR layout
 	double *scratch;	//This is a vector used for intermediate computations in the SSOR preconditioner
-	int *L_row_ptr, *L_col_ind;
-	//int *U_row_ptr, *U_col_ind;
 	double w;	//omega used in the SSOR preconditioner
-	
-	//stuff for sparse BLAS triangular solve in SSOR preconditioner
-	double one, zero;
-	char L_transa;	//solve using transpose y := alpha*inv(A')*x
-	char L_matdescra[6];
-	char U_transa;	//solve using regular matrix (not transpose) y := alpha*inv(A)*x
-	char U_matdescra[6];
 
-	void mkl_dcsrsv(char *transa, int *m, double *alpha, char *matdescra, double *val, int *indx, int *pntrb, int *pntre, double *x, double *y);
 	void cblas_dcopy(const int N, const double *X, const int incX, double *Y, const int incY);
 };
 
