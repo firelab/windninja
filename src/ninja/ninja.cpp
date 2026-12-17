@@ -31,6 +31,9 @@
 #include "huvw_output.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <new>
 #ifdef WINDNINJA_EXPERIMENTAL_STENCIL
 #include "stencil_candidate.h"
 #endif
@@ -720,17 +723,42 @@ bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, i
     };
 
 #ifdef WINDNINJA_EXPERIMENTAL_STENCIL
-    if (const char* enabled = std::getenv("WN_LAB_ROW");
-        enabled && std::strcmp(enabled, "1") == 0)
+    // By default, solve the assembled system with SSOR-preconditioned CG
+    // using the structured mesh's 27-point stencil. Fixed neighbor offsets
+    // avoid reading sparse column indices on every iteration.
+    // The stencil solver updates x only on convergence, so the legacy solver
+    // below can retry from the original guess if the matrix is unsupported,
+    // allocation fails, or CG fails to converge. Cancellation propagates.
+    // Set WN_LAB_ROW=0 to bypass the stencil solver for legacy comparisons.
+    const char* enabled = std::getenv("WN_LAB_ROW");
+    if (!enabled || std::strcmp(enabled, "1") == 0)
     {
-        if (windninja_row_lab::solve(NUMNP, max_iter, row_ptr, col_ind, A, b, x,
-                                     tol, [this] { checkCancel(); }, reportIteration))
+        bool solved = false;
+        try
         {
+            solved = windninja_row_lab::solve(NUMNP, max_iter, row_ptr, col_ind,
+                                              A, b, x, tol, [this] { checkCancel(); },
+                                              reportIteration);
+        }
+        catch (const std::bad_alloc&)
+        {
+            // The legacy solver uses a different workspace. Cancellation and
+            // other exceptions must still propagate to the caller.
+            CPLDebug("NINJA", "Could not allocate structured solver workspace");
+        }
+        if (solved)
+        {
+            CPLDebug("NINJA", "Structured mass solver converged");
             reportComplete();
             return true;
         }
+        checkCancel();
+        input.Com->ninjaCom(ninjaComClass::ninjaWarning,
+                             "Structured mass solver unavailable or failed to converge. "
+                             "Retrying with the legacy solver.");
     }
 #endif
+    CPLDebug("NINJA", "Using legacy mass solver");
     //stuff for sparse BLAS MV multiplication
     char transa='n';
     double one=1.E0, zero=0.E0;

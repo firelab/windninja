@@ -351,6 +351,14 @@ if(WINDNINJA_EXPERIMENTAL_STENCIL)
                              PROCESSORS 4)
     endif()
 endif()
+if(TARGET WindNinja_cli)
+    add_test(NAME test_mass_solver_selection
+             COMMAND ${CMAKE_COMMAND}
+                     "-DCLI=$<TARGET_FILE:WindNinja_cli>"
+                     "-DDATA=${PROJECT_SOURCE_DIR}/data"
+                     "-DSTENCIL=${WINDNINJA_EXPERIMENTAL_STENCIL}"
+                     -P "${CMAKE_CURRENT_SOURCE_DIR}/test_mass_solver_selection.cmake")
+endif()
 if(RUN_CFG_TESTS)
     message(STATUS "Generating cli tests...")
     file(GLOB cfgtests ${PROJECT_SOURCE_DIR}/autotest/config/pass/*.cfg)

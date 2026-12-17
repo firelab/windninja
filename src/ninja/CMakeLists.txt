@@ -191,7 +191,7 @@ if(MSVC)
     )
 endif()
 
-option(WINDNINJA_EXPERIMENTAL_STENCIL "Build the opt-in structured CPU solver prototype" OFF)
+option(WINDNINJA_EXPERIMENTAL_STENCIL "Use the structured mass solver with legacy fallback" ON)
 if(WINDNINJA_EXPERIMENTAL_STENCIL)
     foreach(stencil_target IN ITEMS ninja WindNinjadll)
         if(TARGET ${stencil_target})
