@@ -341,6 +341,15 @@ add_test(rmtree_sym_3
 if(WINDNINJA_EXPERIMENTAL_STENCIL)
     add_test(test_stencil_candidate
              ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=stencil_candidate/*)
+    if(OPENMP_SUPPORT AND OpenMP_CXX_FOUND)
+        set_tests_properties(test_stencil_candidate PROPERTIES
+                             ENVIRONMENT "OMP_NUM_THREADS=1;OMP_DYNAMIC=FALSE")
+        add_test(test_stencil_candidate_parallel
+                 ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=stencil_candidate/*)
+        set_tests_properties(test_stencil_candidate_parallel PROPERTIES
+                             ENVIRONMENT "OMP_NUM_THREADS=4;OMP_DYNAMIC=FALSE"
+                             PROCESSORS 4)
+    endif()
 endif()
 if(RUN_CFG_TESTS)
     message(STATUS "Generating cli tests...")

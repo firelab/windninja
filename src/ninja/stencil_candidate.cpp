@@ -1,28 +1,22 @@
 #include "stencil_candidate.h"
 #include <span>
-#include <stdexcept>
+#include <limits>
+#include <optional>
 #include <vector>
 #include <cmath>
 #include <algorithm>
 #include <array>
-#include <chrono>
-#include <iomanip>
-#include <iostream>
-#include <numeric>
+#include <cstddef>
 #include <memory>
-#include <omp.h>
-#include <set>
-#include <string>
 
 namespace windninja_row_lab {
 namespace {
-struct UnsupportedLayout final {};
+struct InvalidCoefficient final {};
 struct Input {
     int n,maxits;
     std::span<const int> rows,cols;
     std::span<const double> a,b,x;
 };
-using Clock = std::chrono::steady_clock;
 using V = std::vector<double>;
 
 struct Grid {
@@ -33,20 +27,59 @@ struct Grid {
         int p = plane();
         return {0, 1, nx-1, nx, nx+1, p-nx-1, p-nx, p-nx+1, p-1, p, p+1, p+nx-1, p+nx, p+nx+1};
     }
-    static Grid from(const Input& f) {
-        // Infer the two strides from an interior row, then validate every edge
-        // against the inferred offsets when loading the coefficients.
-        for (int i = 0; i < f.n; ++i) {
-            if (f.rows[i+1] - f.rows[i] != 14) continue;
-            int nx = f.cols[f.rows[i]+3]-i;
-            int p = f.cols[f.rows[i]+9]-i;
-            if (nx < 3 || p % nx || f.n % p || p / nx < 3)
-                throw UnsupportedLayout{};
-            return {nx,p/nx,f.n/p};
-        }
-        throw UnsupportedLayout{};
-    }
 };
+
+// Validate offsets before using them to index columns. A full interior row
+// supplies the two strides, but every row must contain its own diagonal.
+std::optional<Grid> validatedGrid(int n, const int* rows, const int* cols) noexcept {
+  if (n <= 0 || !rows || !cols || rows[0] != 0)
+    return std::nullopt;
+
+  int full = -1;
+  for (int i = 0; i < n; ++i) {
+    if (rows[i + 1] <= rows[i] || rows[i + 1] - rows[i] > 14)
+      return std::nullopt;
+    if (full < 0 && rows[i + 1] - rows[i] == 14)
+      full = i;
+  }
+  if (full < 0)
+    return std::nullopt;
+
+  const int nextRow = cols[rows[full] + 3];
+  const int above = cols[rows[full] + 9];
+  if (nextRow <= full || above <= full || nextRow >= n || above >= n)
+    return std::nullopt;
+  const int nx = nextRow - full, plane = above - full;
+  if (nx < 3 || plane % nx || plane / nx < 3 || n % plane)
+    return std::nullopt;
+  // Padded stencil indices, including i + offset, must fit in int.
+  if (plane >= (std::numeric_limits<int>::max() - n) - nx)
+    return std::nullopt;
+
+  const Grid g{nx, plane / nx, n / plane};
+  const auto offsets = g.offsets();
+  for (int i = 0; i < n; ++i) {
+    if (cols[rows[i]] != i)
+      return std::nullopt;
+    const int x = i % nx, y = (i % plane) / nx;
+    const bool edge = x == 0 || x == nx - 1 || y == 0 || y == g.ny - 1;
+    int k = 1;
+    for (int j = rows[i] + 1; j < rows[i + 1]; ++j) {
+      const int col = cols[j];
+      if (col <= cols[j - 1] || col >= n)
+        return std::nullopt;
+      while (k < 14 && offsets[k] < col - i)
+        ++k;
+      if (k == 14 || offsets[k] != col - i)
+        return std::nullopt;
+      if (edge && (std::abs(x - col % nx) > 1 ||
+                   std::abs(y - (col % plane) / nx) > 1 ||
+                   col / plane - i / plane > 1))
+        return std::nullopt;
+    }
+  }
+  return g;
+}
 
 struct Operator {
     Grid g;
@@ -55,38 +88,32 @@ struct Operator {
     std::unique_ptr<double[]> a; // direction-major upper triangle
     explicit Operator(Grid grid,bool clear=true)
         :g(grid),n(g.size()),pad(g.plane()+g.nx+1),off(g.offsets()),
-         a(std::make_unique_for_overwrite<double[]>((size_t)14*(n+pad))) {
-        if(clear) std::fill_n(a.get(),(size_t)14*(n+pad),0.0);
+         a(std::make_unique_for_overwrite<double[]>((std::size_t)14*(n+pad))) {
+        if(clear) std::fill_n(a.get(),(std::size_t)14*(n+pad),0.0);
     }
-    explicit Operator(const Input& f) : Operator(Grid::from(f),false) {
+    Operator(Grid grid, const Input& f) : Operator(grid, false) {
         for(int k=0;k<14;++k) std::fill_n(dir(k)-pad,pad,0.0);
         int invalid=0;
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) reduction(|:invalid)
+#endif
         for (int i=0; i<n; ++i) {
             int k=0;
-            const int ix=i%g.nx, iy=(i/g.nx)%g.ny;
-            const bool edge=ix==0 || ix==g.nx-1 || iy==0 || iy==g.ny-1;
-            for (int j=f.rows[i]; j<f.rows[i+1]; ++j) {
-                int d=f.cols[j]-i;
-                while(k<14 && off[k]<d) {
-                    dir(k)[i]=0.0;
-                    ++k;
-                }
-                if(k==14 || off[k]!=d || (edge && (std::abs(ix-f.cols[j]%g.nx)>1 ||
-                    std::abs(iy-(f.cols[j]/g.nx)%g.ny)>1 ||
-                    std::abs(i/g.plane()-f.cols[j]/g.plane())>1))) {
-                    invalid=1;
-                    break;
-                }
-                dir(k++)[i]=f.a[j];
+            for (int j = f.rows[i]; j < f.rows[i+1]; ++j) {
+                const int d = f.cols[j] - i;
+                while (off[k] < d)
+                    dir(k++)[i] = 0.0;
+                if (!std::isfinite(f.a[j]) || (d == 0 && f.a[j] <= 0))
+                    invalid = 1;
+                dir(k++)[i] = f.a[j];
             }
             while(k<14) dir(k++)[i]=0.0;
         }
-        if(invalid) throw UnsupportedLayout{};
+        if(invalid) throw InvalidCoefficient{};
     }
-    double* dir(int d) { return a.get()+(size_t)d*(n+pad)+pad; }
-    const double* dir(int d) const { return a.get()+(size_t)d*(n+pad)+pad; }
-    V padded() const { return V((size_t)n+2*pad); }
+    double* dir(int d) { return a.get()+(std::size_t)d*(n+pad)+pad; }
+    const double* dir(int d) const { return a.get()+(std::size_t)d*(n+pad)+pad; }
+    V padded() const { return V((std::size_t)n+2*pad); }
     // Split interior and edge work so the compiler can vectorize across rows.
     double apply(const double *x, double *y, bool dot=false) const {
         double pq=0;
@@ -96,13 +123,21 @@ struct Operator {
             upper[k]=x+off[k]; lower[k]=x-off[k]; coeff[k]=dir(k);
             mirror[k]=coeff[k]-off[k];
         }
+#if defined(_OPENMP) && _OPENMP >= 201307
 #pragma omp parallel for simd reduction(+:pq) schedule(static)
+#elif defined(_OPENMP)
+#pragma omp parallel for reduction(+:pq) schedule(static)
+#endif
         for(int i=0;i<n;++i) {
             double sum=a0[i]*x[i];
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 8
 #pragma GCC unroll 13
+#endif
             for(int k=1;k<14;++k)
                 sum+=coeff[k][i]*upper[k][i];
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 8
 #pragma GCC unroll 13
+#endif
             for(int k=13;k>=1;--k)
                 sum+=mirror[k][i]*lower[k][i];
             y[i]=sum;
@@ -112,42 +147,66 @@ struct Operator {
     }
 };
 
-template<class T>
-struct RowWaveMixed {
+struct WavefrontSSOR {
     struct Tile { int y,z; };
     const Operator& a;
-    std::unique_ptr<T[]> coeff;
-    std::vector<T> work;
-    std::vector<T> inverse;
+    std::unique_ptr<double[]> coeff;
+    V inverse;
     std::vector<std::vector<Tile>> waves;
     int by,bz;
-    RowWaveMixed(const Operator& op,int ysize,int zsize):a(op),
-       coeff(std::make_unique_for_overwrite<T[]>((size_t)13*(a.n+a.pad))),work((size_t)a.n+2*a.pad),inverse(a.n),by(ysize),bz(zsize) {
+    WavefrontSSOR(const Operator& op, int ysize, int zsize)
+        : a(op), coeff(std::make_unique_for_overwrite<double[]>(
+                     std::size_t{13} * (a.n + a.pad))),
+          inverse(a.n), by(ysize), bz(zsize) {
         auto g=a.g;
         int sy=(g.ny+g.nz-2)/by, sz=(g.nz-1)/bz;
         waves.resize(sy+sz+1);
         for(int j=0;j<=sy;++j)
             for(int k=0;k<=sz;++k) waves[j+k].push_back({j*by,k*bz});
-#pragma omp parallel for schedule(static)
-        for(int i=0;i<a.n;++i) inverse[i]=1./a.dir(0)[i];
-#pragma omp parallel for schedule(static)
+        int invalid = 0;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) reduction(|:invalid)
+#endif
+        for (int i = 0; i < a.n; ++i) {
+            const double inv = 1.0 / a.dir(0)[i];
+            if (!std::isfinite(inv) || inv == 0)
+                invalid = 1;
+            else
+                inverse[i] = inv;
+        }
+        if (invalid) throw InvalidCoefficient{};
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) reduction(|:invalid)
+#endif
         for(int d=1;d<14;++d) {
-            T *dst=coeff.get()+(size_t)(d-1)*(a.n+a.pad)+a.pad;
+            double *dst=coeff.get()+(std::size_t)(d-1)*(a.n+a.pad)+a.pad;
             const double *src=a.dir(d);
             std::fill_n(dst-a.pad,a.pad,0.0);
-#pragma omp simd
-            for(int i=0;i<a.n;++i) dst[i]=src[i]*inverse[i];
+#if defined(_OPENMP) && _OPENMP >= 201307
+#pragma omp simd reduction(|:invalid)
+#endif
+            for (int i = 0; i < a.n; ++i) {
+                const double scaled = src[i] * inverse[i];
+                if (!std::isfinite(scaled) || (scaled == 0 && src[i] != 0))
+                    invalid = 1;
+                else
+                    dst[i] = scaled;
+            }
         }
+        if (invalid) throw InvalidCoefficient{};
     }
+
     template<bool rev,bool edge>
-    void external(const double* __restrict r,T* __restrict z,int row,
-                  int dim,const std::array<const T*,14>& c) const {
-        const T *inv=inverse.data();
-        std::array<const T*,14> x;
+    void external(const double* r,double* z,int row,
+                  int dim,const std::array<const double*,14>& c) const {
+        const double *inv=inverse.data();
+        std::array<const double*,14> x;
         for(int d=2;d<14;++d) x[d]=z+(rev ? a.off[d] : -a.off[d]);
         auto partial=[&](int i) {
-            T s=rev ? z[i]*inv[i] : (T)r[i];
+            double s=rev ? z[i]*inv[i] : r[i];
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 8
 #pragma GCC unroll 12
+#endif
             for(int d=13;d>=2;--d) {
                 if constexpr(edge) { if(c[d][i]==0.0) continue; }
                 s-=c[d][i]*x[d][i];
@@ -155,12 +214,14 @@ struct RowWaveMixed {
             return s;
         };
         z[row]=partial(row);
+#if defined(_OPENMP) && _OPENMP >= 201307
 #pragma omp simd
+#endif
         for(int i=row+1;i<row+dim-1;++i) z[i]=partial(i);
         z[row+dim-1]=partial(row+dim-1);
     }
     template<bool rev>
-    void rows(Tile tile,const double* r,T* z,const std::array<const T*,14>& c) const {
+    void rows(Tile tile,const double* r,double* z,const std::array<const double*,14>& c) const {
         auto g=a.g;
         int endZ=std::min(g.nz,tile.z+bz);
         for(int k=tile.z;k<endZ;++k) {
@@ -172,17 +233,21 @@ struct RowWaveMixed {
                 if(y>0 && y<g.ny-1) {
                     // Handle endpoints separately to avoid horizontal wrap.
                     for(int i : {row,row+g.nx-1}) {
-                        T v=rev ? z[i]*inverse[i] : (T)r[i];
+                        double v=rev ? z[i]*inverse[i] : r[i];
                         for(int d=13;d>=2;--d) if(c[d][i]!=0.) v-=c[d][i]*z[i+(rev ? a.off[d] : -a.off[d])];
                         z[i]=v;
                     }
-                    const T* inv=inverse.data();
-                    std::array<const T*,14> x;
+                    const double* inv=inverse.data();
+                    std::array<const double*,14> x;
                     for(int d=2;d<14;++d) x[d]=z+(rev ? a.off[d] : -a.off[d]);
+#if defined(_OPENMP) && _OPENMP >= 201307
 #pragma omp simd
+#endif
                     for(int i=row+1;i<row+g.nx-1;++i) {
-                        T v=rev ? z[i]*inv[i] : (T)r[i];
+                        double v=rev ? z[i]*inv[i] : r[i];
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 8
 #pragma GCC unroll 12
+#endif
                         for(int d=13;d>=2;--d) v-=c[d][i]*x[d][i];
                         z[i]=v;
                     }
@@ -194,32 +259,38 @@ struct RowWaveMixed {
             }
         }
     }
-    void apply(const double* r,double* out) {
-        T* z=work.data()+a.pad;
-        std::array<const T*,14> c,ct;
+    // Both sweeps use CG's padded double vector directly. The zero halo
+    // remains untouched across iterations.
+    void apply(const double* r, double* z) const {
+        std::array<const double*,14> c,ct;
         for(int d=1;d<14;++d) {
-            c[d]=coeff.get()+(size_t)(d-1)*(a.n+a.pad)+a.pad;
+            c[d]=coeff.get()+(std::size_t)(d-1)*(a.n+a.pad)+a.pad;
             ct[d]=c[d]-a.off[d];
         }
+#ifdef _OPENMP
 #pragma omp parallel
+#endif
         {
             for(const auto& wave:waves) {
+#ifdef _OPENMP
 #pragma omp for schedule(static)
+#endif
                 for(int j=0;j<(int)wave.size();++j) rows<false>(wave[j],r,z,ct);
             }
             for(int w=(int)waves.size()-1;w>=0;--w) {
                 const auto& wave=waves[w];
+#ifdef _OPENMP
 #pragma omp for schedule(static)
+#endif
                 for(int j=0;j<(int)wave.size();++j) rows<true>(wave[j],r,z,c);
             }
-#pragma omp for simd schedule(static)
-            for(int i=0;i<a.n;++i) out[i]=z[i];
         }
     }
 };
 
-template<class Prec>
-int cg(const Input& f,const Operator& a,Prec& m,V& solution,double tol,const std::function<void()>& cancel) {
+bool cg(const Input& f, const Operator& a, const WavefrontSSOR& m, double* solution,
+        double tol, const std::function<void()>& cancel,
+        const IterationCallback& report) {
     auto pp=a.padded(),xx=a.padded(),zz=a.padded();
     double *p=pp.data()+a.pad,*x=xx.data()+a.pad,*z=zz.data()+a.pad;
     const int n=f.n;
@@ -227,89 +298,99 @@ int cg(const Input& f,const Operator& a,Prec& m,V& solution,double tol,const std
     std::copy(f.x.begin(),f.x.end(),x);
     a.apply(x,r.data());
     double bb=0,rr=0;
-#pragma omp parallel for simd reduction(+:bb,rr) schedule(static)
+    // Distinguish exact zero from a squared norm that underflowed.
+    int nonzeroRhs = 0, nonzeroResidual = 0;
+#if defined(_OPENMP) && _OPENMP >= 201307
+#pragma omp parallel for simd reduction(+:bb,rr) reduction(|:nonzeroRhs,nonzeroResidual) schedule(static)
+#elif defined(_OPENMP)
+#pragma omp parallel for reduction(+:bb,rr) reduction(|:nonzeroRhs,nonzeroResidual) schedule(static)
+#endif
     for(int i=0;i<n;++i) {
+        nonzeroRhs |= f.b[i] != 0;
         bb+=f.b[i]*f.b[i];
         r[i]=f.b[i]-r[i];
         rr+=r[i]*r[i];
+        nonzeroResidual |= r[i] != 0;
     }
-    double target=tol*tol*(bb>0 ? bb : 1);
+    const double target=tol*tol*(bb>0 ? bb : 1);
+    // Underflow of a nonzero RHS norm must not select the zero-RHS rule.
+    if ((bb == 0 && nonzeroRhs) || !std::isfinite(bb) ||
+        !std::isfinite(target) || !std::isfinite(rr))
+        return false;
     double prev=1;
     int k=0;
     while(rr>target && k<f.maxits) {
         cancel();
         m.apply(r.data(),z);
         double rho=0;
+#if defined(_OPENMP) && _OPENMP >= 201307
 #pragma omp parallel for simd reduction(+:rho) schedule(static)
+#elif defined(_OPENMP)
+#pragma omp parallel for reduction(+:rho) schedule(static)
+#endif
         for(int i=0;i<n;++i) rho+=r[i]*z[i];
-        if(!(rho>0)) throw std::runtime_error("Nonpositive preconditioned dot");
+        if (!std::isfinite(rho) || rho <= 0) return false;
         const double beta=k>0 ? rho/prev : 0.;
+        if (!std::isfinite(beta)) return false;
+#if defined(_OPENMP) && _OPENMP >= 201307
 #pragma omp parallel for simd schedule(static)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
         for(int i=0;i<n;++i) p[i]=z[i]+beta*p[i];
         const double pq=a.apply(p,q.data(),true);
-        if(!(pq>0)) throw std::runtime_error("Nonpositive curvature");
+        if (!std::isfinite(pq) || pq <= 0) return false;
         const double alpha=rho/pq;
+        if (!std::isfinite(alpha)) return false;
         rr=0;
-#pragma omp parallel for simd reduction(+:rr) schedule(static)
+        nonzeroResidual = 0;
+#if defined(_OPENMP) && _OPENMP >= 201307
+#pragma omp parallel for simd reduction(+:rr) reduction(|:nonzeroResidual) schedule(static)
+#elif defined(_OPENMP)
+#pragma omp parallel for reduction(+:rr) reduction(|:nonzeroResidual) schedule(static)
+#endif
         for(int i=0;i<n;++i) {
             x[i]+=alpha*p[i];
             r[i]-=alpha*q[i];
             rr+=r[i]*r[i];
+            nonzeroResidual |= r[i] != 0;
         }
+        if (!std::isfinite(rr)) return false;
         prev=rho;
         ++k;
+        if (report)
+            report(k, std::sqrt(rr) / (bb > 0 ? std::sqrt(bb) : 1.0));
     }
-    if(!std::isfinite(rr) || rr>target) throw std::runtime_error("Structured CG residual failed");
-    solution.assign(x,x+n);
-    return k;
+    // The last permitted step can converge. Keep the original guess for
+    // legacy CG unless the residual meets the stopping criterion.
+    if (rr > target || (rr == 0 && nonzeroResidual)) return false;
+    std::copy_n(x, n, solution);
+    return true;
 }
 
 
 } // namespace
 
 bool supports(int n,const int* rows,const int* cols) noexcept {
-    if(n<=0 || !rows || !cols) return false;
-    int nx=0,p=0;
-    for(int i=0;i<n;++i) {
-        if(rows[i+1]-rows[i]!=14) continue;
-        nx=cols[rows[i]+3]-i;
-        p=cols[rows[i]+9]-i;
-        break;
-    }
-    if(nx<3 || p<=0 || p%nx || n%p || p/nx<3) return false;
-    const Grid g{nx,p/nx,n/p};
-    const auto off=g.offsets();
-    for(int i=0;i<n;++i) {
-        int k=0;
-        const int ix=i%nx,iy=(i/nx)%g.ny;
-        const bool edge=ix==0 || ix==nx-1 || iy==0 || iy==g.ny-1;
-        for(int j=rows[i];j<rows[i+1];++j) {
-            const int d=cols[j]-i;
-            while(k<14 && off[k]<d) ++k;
-            if(k==14 || off[k]!=d || (edge &&
-                (std::abs(ix-cols[j]%nx)>1 || std::abs(iy-(cols[j]/nx)%g.ny)>1 ||
-                 std::abs(i/p-cols[j]/p)>1))) return false;
-            ++k;
-        }
-    }
-    return true;
+    return validatedGrid(n, rows, cols).has_value();
 }
 
 bool solve(int n,int maxits,const int* rows,const int* cols,const double* a,const double* b,
-           double* x,double tolerance,const std::function<void()>& cancel) {
+           double* x,double tolerance,const std::function<void()>& cancel,
+           const IterationCallback& report) {
+    if (!a || !b || !x || maxits < 0 || !std::isfinite(tolerance) || tolerance < 0)
+        return false;
+    const auto grid = validatedGrid(n, rows, cols);
+    if (!grid) return false;
     try {
-    Input f{n,maxits,{rows,(size_t)n+1},{cols,(size_t)rows[n]},
-            {a,(size_t)rows[n]},{b,(size_t)n},{x,(size_t)n}};
-    Operator op(f);
-    // Accumulate CG and apply the original operator in double precision,
-    // while the preconditioner's coefficients and temporary work use float.
-    RowWaveMixed<float> precond(op,8,1);
-    V solution;
-    const int iterations=cg(f,op,precond,solution,tolerance,cancel);
-    if(iterations>=maxits) return false;
-    std::copy_n(solution.data(),n,x);
-    return true;
-    } catch(const UnsupportedLayout&) {
+        const auto count = static_cast<std::size_t>(n);
+        const auto nnz = static_cast<std::size_t>(rows[n]);
+        Input f{n, maxits, {rows, count + 1}, {cols, nnz},
+                {a, nnz}, {b, count}, {x, count}};
+        Operator op(*grid, f);
+        WavefrontSSOR precond(op, 8, 1);
+        return cg(f, op, precond, x, tolerance, cancel, report);
+    } catch (const InvalidCoefficient&) {
         return false;
     }
 }
