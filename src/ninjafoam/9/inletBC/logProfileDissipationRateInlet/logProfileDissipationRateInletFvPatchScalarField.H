@@ -22,34 +22,78 @@ License
     along with OpenFOAM.  If not, see <http://www.gnu.org/licenses/>.
 
 Class
-    foam::logProfileDissipationRateInletFvPatchScalarField
+    Foam::logProfileDissipationRateInletFvPatchScalarField
 
 Description
-    Boundary condition specifies a log law profile on velocity inlet profile
-    (fixed value), given free stream velocity, roughness parameters
+    This boundary condition specifies an inlet turbulent kinetic energy dissipation rate profile, as a fixed value,
+    consistent with a log law inlet velocity profile,
+    from a reference velocity, reference height, and surface roughness parameters,
+    following methods specified by Richards & Hoxey (1993) and Richards & Norris (2011).
+
+    This is similar to atmBoundaryLayerInletEpsilonFvPatchScalarField, but it provides
+    finer control over the ground-height correction. It uses WindNinja specific methods
+    that more robustly handle non-uniform terrain up to the edges of the domain.
+
+    \f[
+        \epsilon = \frac{u_*^3}{\kappa (z + z_0)}
+    \f]
+
+    where the \f$ + z_0 \f$ offset is used to handle \f$ z < z_0 \f$ cases.
+
+    The friction velocity is calculated as
+
+    \f[
+        u_* = \frac{\kappa U_h}{\ln\left(\frac{h}{z_0}\right)}
+    \f]
+
+    where
+
+    \vartable
+        \epsilon | Dissipation of turbulent kinetic energy (TKE) [m^2/s^3]
+        u_*      | Friction velocity [m/s]
+        \kappa   | von Karman constant [-] (0.4187 in \f$ \epsilon \f$, 0.41 in \f$ u_* \f$)
+        z        | Height above ground/canopy (AGL) [m]
+        h        | Reference height above ground/canopy (AGL) [m]
+        U_h      | Wind velocity at reference height h [m/s]
+        z_0      | Surface roughness length [m]
+    \endvartable
 
 Usage
+    \table
+        Property            | Description                                   | Required | Default
+        UfreeStream         | Velocity at reference height [m/s]            | yes      | 2.2352 (5 mph)
+        uDirection          | Reference wind direction [-]                  | yes      | (1 0 0)
+        inputWindHeight_Veg | Reference height above ground/canopy [m]      | yes      | 6.096 (20 ft)
+        z0                  | Surface roughness length [m]                  | yes      | 0.43 (brush)
+        Rd                  | Canopy displacement height [m]   note: unused | yes      | 1.8 (brush)
+        firstCellHeight     | Estimated height of first cell [m] | yes      | 0.0
+    \endtable
+
     Example of the boundary condition specification:
     \verbatim
     <patchName>
     {
-        type            	logProfileVelocityInlet;
-        UfreeStream     	2.2351999999999999;			// velocity at reference height above ground. Default value is 5 mph
-        uDirection      	(1.0000 0.0000 0.0000);		// reference wind direction. Default value is -x to x direction
-        inputWindHeight_Veg 6.095999804928006;			// reference height above ground. Default value is 20 ft
-        z0              	0.42999999999993194;		// ground roughness. Default is 0.43 for brush
-        Rd              	1.7999999999996967;			// ground roughness parameter. Default is 1.8 for brush
-        firstCellHeight 	0.0;						// height of first cell. Starts out at the blockMeshResolution, 
-														//  which is meshResolution*2*nRoundsRefinement.
-														//  This is divided by 2 for each level of mesh refinement.
-														//  Default is flat terrain, a value of 0.
+        type                logProfileDissipationRateInlet;
+        UfreeStream         2.2352;
+        uDirection          (1 0 0);
+        inputWindHeight_Veg 6.096;
+        z0                  0.43;
+        Rd                  1.8;
+        firstCellHeight     0.0;
     }
     \endverbatim
 
-Notes:
-	This is similar to atmBoundaryLayerInletVelocityFvPatchVectorField.C/H, but
-	it has much better control over the ground height correction, a method that
-	is robust enough to support WindNinja's method of specifying terrain.
+Note
+    firstCellHeight starts out at blockMeshResolution,
+    which is meshResolution*2*nRoundsRefinement,
+    this is divided by 2 for each level of mesh refinement.
+    The default is flat terrain, a value of 0.0.
+
+See also
+    Foam::fixedValueFvPatchField
+    Foam::atmBoundaryLayerInletEpsilonFvPatchScalarField
+    Foam::logProfileVelocityInletFvPatchVectorField
+    Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField
 
 SourceFiles
     logProfileDissipationRateInletFvPatchScalarField.C
