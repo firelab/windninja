@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------*\
   =========                 |
   \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | 
+   \\    /   O peration     |
     \\  /    A nd           | Copyright (C) 2011-2020 OpenFOAM Foundation
      \\/     M anipulation  |
 -------------------------------------------------------------------------------
@@ -57,13 +57,13 @@ Usage
         z0              uniform 0;
     }
     \endverbatim
-    
-    
+
+
     Technically, this is just a copy of the nutAtmRoughWallFunctionFvPatchScalarField found in /opt/openfoam8/src/atmosphericModels/derivedFvPatchFields/nutkAtmRoughWallFunction/
-    The goal was to do it separate from the libatmosphericModels.so then update it to match the one in openfoam 2.2.0 to match the one used by WindNinja. In the end, the openfoam8 
+    The goal was to do it separate from the libatmosphericModels.so then update it to match the one in openfoam 2.2.0 to match the one used by WindNinja. In the end, the openfoam8
     and openfoam 2.2.0 versions of all the nut wall functions for this nut wall function seemed to be the same, but it was still helpful to separate it from the libatmosphericModels
     library.
-    
+
 
 See also
     Foam::nutkWallFunctionFvPatchField

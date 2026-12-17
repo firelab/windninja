@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------*\
   =========                 |
   \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | 
+   \\    /   O peration     |
     \\  /    A nd           | Copyright held by original author
      \\/     M anipulation  |
 -------------------------------------------------------------------------------
@@ -120,15 +120,15 @@ class logProfileVelocityInletFvPatchVectorField
 
         //- Peak velocity magnitude
         //scalar maxValue_;     //Scalar Vmax
-		
-		scalar UfreeStream_;            // Free Stream Velocity
-		vector uDirection_;             // Direction of Free Stream Velocity
-		scalar inputWindHeight_Veg_;    // Input wind Height on top of Vegetation
-		scalar z0_;                     // Roughness Parameters
-		scalar Rd_;                     // Zero plane displacement height
-		scalarField relativeHeight_;    // Relative distance from wall
-		scalar firstCellHeight_;        // First Cell Height
-        
+
+        scalar UfreeStream_;            // Free Stream Velocity
+        vector uDirection_;             // Direction of Free Stream Velocity
+        scalar inputWindHeight_Veg_;    // Input wind Height on top of Vegetation
+        scalar z0_;                     // Roughness Parameters
+        scalar Rd_;                     // Zero plane displacement height
+        scalarField relativeHeight_;    // Relative distance from wall
+        scalar firstCellHeight_;        // First Cell Height
+
     // Private Member Functions
 
         //- set all the various height values specific for each cell of the domain
@@ -206,10 +206,10 @@ public:
 
         // Attributes
 
-            // for some odd reason, having this function here, which is an artifact of replicating how stuff 
-            // was done in other BC function code examples for OpenFOAM 8 code, causes WindNinja simulations 
-            // to blow up in many if not most complex terrain cases. This function still remains in the other 
-            // inlet BC functions with no problems. My guess, it somehow triggers different constructors, 
+            // for some odd reason, having this function here, which is an artifact of replicating how stuff
+            // was done in other BC function code examples for OpenFOAM 8 code, causes WindNinja simulations
+            // to blow up in many if not most complex terrain cases. This function still remains in the other
+            // inlet BC functions with no problems. My guess, it somehow triggers different constructors,
             // hard to even imagine what the heck uses it that breaks the code, but it breaks the code.
             ////- Return true: this patch field is altered by assignment
             //virtual bool assignable() const
@@ -241,7 +241,7 @@ public:
             {
                 return inputWindHeight_Veg_;
             }
-            
+
             //- Return the value of z0
             const scalar& z0() const
             {
@@ -252,7 +252,7 @@ public:
             {
                 return z0_;
             }
-            
+
             //- Return the value of Rd
             const scalar& Rd() const
             {
@@ -263,7 +263,7 @@ public:
             {
                 return Rd_;
             }
-            
+
             //- Return the value of firstCellHeight
             const scalar& firstCellHeight() const
             {
@@ -281,7 +281,7 @@ public:
 
         //- Write
         virtual void write(Ostream&) const;
-    
+
 };
 
 
