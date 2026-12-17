@@ -59,7 +59,8 @@ SpaceBeforeAssignmentOperators: true
 ContinuationIndentWidth: 4
 CommentPragmas:  '^ IWYU pragma:'
 ForEachMacros:   [ foreach, Q_FOREACH, BOOST_FOREACH ]
-SpaceBeforeParens: None
+SpaceBeforeParens: Never
+SortIncludes: Never
 DisableFormat:   false
 ...
 
