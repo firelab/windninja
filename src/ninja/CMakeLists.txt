@@ -191,6 +191,16 @@ if(MSVC)
     )
 endif()
 
+option(WINDNINJA_EXPERIMENTAL_STENCIL "Use the structured mass solver with legacy fallback" ON)
+if(WINDNINJA_EXPERIMENTAL_STENCIL)
+    foreach(stencil_target IN ITEMS ninja WindNinjadll)
+        if(TARGET ${stencil_target})
+            target_sources(${stencil_target} PRIVATE stencil_candidate.cpp)
+            target_compile_definitions(${stencil_target} PRIVATE WINDNINJA_EXPERIMENTAL_STENCIL)
+        endif()
+    endforeach()
+endif()
+
 target_include_directories(ninja PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}> $<INSTALL_INTERFACE:include>)
 
 

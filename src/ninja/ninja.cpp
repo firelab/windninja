@@ -29,6 +29,14 @@
 
 #include "ninja.h"
 #include "huvw_output.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+#ifdef WINDNINJA_EXPERIMENTAL_STENCIL
+#include "stencil_candidate.h"
+#endif
 
 extern boost::local_time::tz_database globalTimeZoneDB;
 
@@ -685,6 +693,72 @@ double ninja::getSmallestRadiusOfInfluence()
  */
 bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, int NUMNP, int max_iter, int print_iters, double tol)
 {
+    // Both CG paths use the same progress estimate. On a retry, reset the
+    // initial residual but keep the highest percentage already reported.
+    double startResidual = 0.0;
+    int lastPercent = 0;
+    auto reportIteration = [&](int iteration, double residual) {
+        if (iteration == 1)
+            startResidual = residual;
+        if (print_iters <= 0 || iteration % print_iters != 0 ||
+            !std::isfinite(residual) || !std::isfinite(startResidual) ||
+            startResidual <= tol)
+            return;
+
+        double fraction = (startResidual - residual) / (startResidual - tol);
+        fraction = std::clamp(fraction, 0.0, 1.0);
+        double percent = 1.8 * std::exp(0.0401 * (100.0 * fraction));
+#ifdef NINJAFOAM
+        // Account for the momentum portion of a foam + diurnal run.
+        const double weight = input.Com->progressWeight;
+        if (weight != 1.0)
+            percent = weight * 100.0 + (1.0 - weight) * percent;
+#endif
+        const int rounded = static_cast<int>(percent + 0.5);
+        lastPercent = std::clamp(rounded, lastPercent, 99);
+        input.Com->ninjaCom(ninjaComClass::ninjaSolverProgress, "%d", lastPercent);
+    };
+    auto reportComplete = [this] {
+        input.Com->ninjaCom(ninjaComClass::ninjaSolverProgress, "%d", 100);
+    };
+
+#ifdef WINDNINJA_EXPERIMENTAL_STENCIL
+    // By default, solve the assembled system with SSOR-preconditioned CG
+    // using the structured mesh's 27-point stencil. Fixed neighbor offsets
+    // avoid reading sparse column indices on every iteration.
+    // The stencil solver updates x only on convergence, so the legacy solver
+    // below can retry from the original guess if the matrix is unsupported,
+    // allocation fails, or CG fails to converge. Cancellation propagates.
+    // Set WN_LAB_ROW=0 to bypass the stencil solver for legacy comparisons.
+    const char* enabled = std::getenv("WN_LAB_ROW");
+    if (!enabled || std::strcmp(enabled, "1") == 0)
+    {
+        bool solved = false;
+        try
+        {
+            solved = windninja_row_lab::solve(NUMNP, max_iter, row_ptr, col_ind,
+                                              A, b, x, tol, [this] { checkCancel(); },
+                                              reportIteration);
+        }
+        catch (const std::bad_alloc&)
+        {
+            // The legacy solver uses a different workspace. Cancellation and
+            // other exceptions must still propagate to the caller.
+            CPLDebug("NINJA", "Could not allocate structured solver workspace");
+        }
+        if (solved)
+        {
+            CPLDebug("NINJA", "Structured mass solver converged");
+            reportComplete();
+            return true;
+        }
+        checkCancel();
+        input.Com->ninjaCom(ninjaComClass::ninjaWarning,
+                             "Structured mass solver unavailable or failed to converge. "
+                             "Retrying with the legacy solver.");
+    }
+#endif
+    CPLDebug("NINJA", "Using legacy mass solver");
     //stuff for sparse BLAS MV multiplication
     char transa='n';
     double one=1.E0, zero=0.E0;
@@ -698,11 +772,6 @@ bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, i
     int i, j;
     double *p, *z, *q, *r;
     double alpha, beta, rho, rho_1, normb, resid;
-    double residual_percent_complete, residual_percent_complete_old, time_percent_complete, start_resid;
-    residual_percent_complete = 0.0;
-
-    residual_percent_complete_old = -1.;
-
     Preconditioner M;
     if(M.initialize(NUMNP, A, row_ptr, col_ind, M.SSOR, matdescra)==false)
     {
@@ -746,8 +815,14 @@ bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, i
 
     if (resid <= tol)
     {
-        tol = resid;
-        max_iter = 0;
+        delete[] p;
+        delete[] z;
+        delete[] q;
+        delete[] r;
+#ifdef NINJA_DEBUG_VERBOSE
+        fclose(convergence_history);
+#endif
+        reportComplete();
         return true;
     }
 
@@ -824,42 +899,14 @@ bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, i
         resid = cblas_dnrm2(NUMNP, r, 1) / normb;	//compute resid
         //resid = nrm2(NUMNP, r) / normb;
 
-        if(i==1) {
-            start_resid = resid;
-        }
-
-        if((i%print_iters)==0)
-        {
-
+        reportIteration(i, resid);
 #ifdef NINJA_DEBUG_VERBOSE
+        if (print_iters > 0 && i % print_iters == 0)
+        {
             input.Com->ninjaCom(ninjaComClass::ninjaDebug, "Iteration = %d\tResidual = %lf\ttol = %lf", i, resid, tol);
-            fprintf(convergence_history,"\n%ld\t%lf\t%lf",i,resid,tol);
-#endif //NINJA_DEBUG_VERBOSE
-
-            residual_percent_complete=100-100*((resid-tol)/(start_resid-tol));
-
-            if(residual_percent_complete<residual_percent_complete_old)
-                residual_percent_complete=residual_percent_complete_old;
-            if(residual_percent_complete<0.)
-                residual_percent_complete=0.;
-            else if(residual_percent_complete>100.)
-                residual_percent_complete=100.0;
-
-            time_percent_complete=1.8*exp(0.0401*residual_percent_complete);
-            if(time_percent_complete >= 99.0)
-                time_percent_complete = 99.0;
-            residual_percent_complete_old=residual_percent_complete;
-            //fprintf(convergence_history,"\n%ld\t%lf\t%lf",i,residual_percent_complete, time_percent_complete);
-#ifdef NINJAFOAM
-            //If its a foam+diurnal run, progressWeight==0.80, which means we need to modify the
-            //diurnal time_percent_complete
-            if(input.Com->progressWeight!=1.0)
-            {
-                time_percent_complete = (input.Com->progressWeight*100)+(1.0-input.Com->progressWeight)*time_percent_complete;
-            }
-#endif //NINJAFOAM
-            input.Com->ninjaCom(ninjaComClass::ninjaSolverProgress, "%d",(int) (time_percent_complete+0.5)); //Tell the GUI what the percentage to complete for the ninja is
+            fprintf(convergence_history,"\n%d\t%lf\t%lf",i,resid,tol);
         }
+#endif
 
         if (resid <= tol)	//check residual against tolerance
         {
@@ -901,8 +948,7 @@ bool ninja::solve(double *A, double *b, double *x, int *row_ptr, int *col_ind, i
     {
         throw std::runtime_error("Solution did not converge.\nMAXITS reached.");
     }else{
-        time_percent_complete = 100; //When the solver finishes, set it to 100
-        input.Com->ninjaCom(ninjaComClass::ninjaSolverProgress, "%d",(int) (time_percent_complete+0.5));
+        reportComplete();
         return true;
     }
 }
