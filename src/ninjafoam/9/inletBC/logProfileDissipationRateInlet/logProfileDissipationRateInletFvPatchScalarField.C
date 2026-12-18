@@ -30,7 +30,7 @@ License
 
 // * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * * //
 
-//- set all the various height values specific for each cell of the domain
+//- calculate and set the relativeHeight_ values for each faceCell of the patch
 void Foam::logProfileDissipationRateInletFvPatchScalarField::setTerrainHeights()
 {
     // Access to face Centers
@@ -186,8 +186,8 @@ logProfileDissipationRateInletFvPatchScalarField
     inputWindHeight_Veg_(0),
     z0_(0),
     Rd_(0),
-    relativeHeight_(0),
-    firstCellHeight_(0)
+    firstCellHeight_(0),
+    relativeHeight_(0)
 {}
 
 //- Construct from patch, internal field and dictionary
@@ -205,8 +205,8 @@ logProfileDissipationRateInletFvPatchScalarField
     inputWindHeight_Veg_(readScalar(dict.lookup("inputWindHeight_Veg"))),
     z0_(readScalar(dict.lookup("z0"))),
     Rd_(readScalar(dict.lookup("Rd"))),
-    relativeHeight_(0),
-    firstCellHeight_(readScalar(dict.lookup("firstCellHeight")))
+    firstCellHeight_(readScalar(dict.lookup("firstCellHeight"))),
+    relativeHeight_(0)
 {
     setTerrainHeights();
 
@@ -230,8 +230,8 @@ logProfileDissipationRateInletFvPatchScalarField
     inputWindHeight_Veg_(ptf.inputWindHeight_Veg_),
     z0_(ptf.z0_),
     Rd_(ptf.Rd_),
-    relativeHeight_(ptf.relativeHeight_),
-    firstCellHeight_(ptf.firstCellHeight_)
+    firstCellHeight_(ptf.firstCellHeight_),
+    relativeHeight_(ptf.relativeHeight_)
 {}
 
 /*//- Copy constructor
@@ -247,8 +247,8 @@ logProfileDissipationRateInletFvPatchScalarField
     inputWindHeight_Veg_(ptf.inputWindHeight_Veg_),
     z0_(ptf.z0_),
     Rd_(ptf.Rd_),
-    relativeHeight_(ptf.relativeHeight_),
-    firstCellHeight_(ptf.firstCellHeight_)
+    firstCellHeight_(ptf.firstCellHeight_),
+    relativeHeight_(ptf.relativeHeight_)
 {}*/
 
 //- Construct and return a clone
@@ -268,8 +268,8 @@ logProfileDissipationRateInletFvPatchScalarField
     inputWindHeight_Veg_(ptf.inputWindHeight_Veg_),
     z0_(ptf.z0_),
     Rd_(ptf.Rd_),
-    relativeHeight_(ptf.relativeHeight_),
-    firstCellHeight_(ptf.firstCellHeight_)
+    firstCellHeight_(ptf.firstCellHeight_),
+    relativeHeight_(ptf.relativeHeight_)
 {}
 
 //- Construct and return a clone setting internal field reference

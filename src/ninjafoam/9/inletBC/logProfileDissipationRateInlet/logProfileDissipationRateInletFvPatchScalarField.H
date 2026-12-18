@@ -121,20 +121,30 @@ class logProfileDissipationRateInletFvPatchScalarField
 {
     // Private Data
 
-        //- Peak velocity magnitude
-        //scalar maxValue_;     //Scalar Vmax
+        //- Velocity at the reference height
+        scalar UfreeStream_;
 
-        scalar UfreeStream_;            // Free Stream Velocity
-        vector uDirection_;             // Direction of Free Stream Velocity
-        scalar inputWindHeight_Veg_;    // Input wind Height on top of Vegetation
-        scalar z0_;                     // Roughness Parameters
-        scalar Rd_;                     // Zero plane displacement height
-        scalarField relativeHeight_;    // Relative distance from wall
-        scalar firstCellHeight_;        // First Cell Height
+        //- Direction of the reference height velocity
+        vector uDirection_;
+
+        //- Reference height above ground/canopy
+        scalar inputWindHeight_Veg_;
+
+        //- Surface roughness length
+        scalar z0_;
+
+        //- Canopy displacement height/Zero plane displacement height  note: unused
+        scalar Rd_;
+
+        //- Estimated first cell height
+        scalar firstCellHeight_;
+
+        //- Relative vertical distance from ground/canopy
+        scalarField relativeHeight_;
 
     // Private Member Functions
 
-        //- set all the various height values specific for each cell of the domain
+        //- calculate and set the relativeHeight_ values for each faceCell of the patch
         void setTerrainHeights();
 
 public:
@@ -218,59 +228,81 @@ public:
 
         // Access
 
-            //- Return the value of UfreeStream
+            //- Return the UfreeStream value
             const scalar& UfreeStream() const
             {
                 return UfreeStream_;
             }
-            //- Return reference to the value of UfreeStream to allow adjustment
+            //- Return reference to the UfreeStream to allow adjustment
             scalar& UfreeStream()
             {
                 return UfreeStream_;
             }
 
-            //- Return the value of inputWindHeight_Veg
+            //- Return the uDirection value
+            const vector& uDirection() const
+            {
+                return uDirection_;
+            }
+            //- Return reference to the uDirection to allow adjustment
+            vector& uDirection()
+            {
+                return uDirection_;
+            }
+
+            //- Return the inputWindHeight_Veg value
             const scalar& inputWindHeight_Veg() const
             {
                 return inputWindHeight_Veg_;
             }
-            //- Return reference to the value of inputWindHeight_Veg to allow adjustment
+            //- Return reference to the inputWindHeight_Veg to allow adjustment
             scalar& inputWindHeight_Veg()
             {
                 return inputWindHeight_Veg_;
             }
 
-            //- Return the value of z0
+            //- Return the z0 value
             const scalar& z0() const
             {
                 return z0_;
             }
-            //- Return reference to the value of z0 to allow adjustment
+            //- Return reference to the z0 to allow adjustment
             scalar& z0()
             {
                 return z0_;
             }
 
-            //- Return the value of Rd
+            //- Return the Rd value
             const scalar& Rd() const
             {
                 return Rd_;
             }
-            //- Return reference to the value of Rd to allow adjustment
+            //- Return reference to the Rd to allow adjustment
             scalar& Rd()
             {
                 return Rd_;
             }
 
-            //- Return the value of firstCellHeight
+            //- Return the firstCellHeight value
             const scalar& firstCellHeight() const
             {
                 return firstCellHeight_;
             }
-            //- Return reference to the value of firstCellHeight to allow adjustment
+            //- Return reference to the firstCellHeight to allow adjustment
             scalar& firstCellHeight()
             {
                 return firstCellHeight_;
+            }
+
+            //- Return the relativeHeight field
+            const scalarField& relativeHeight() const
+            {
+                return relativeHeight_;
+            }
+            //- Return reference to the relativeHeight field to allow adjustment
+            scalarField& relativeHeight()
+            {
+                return relativeHeight_;
             }
 
 
