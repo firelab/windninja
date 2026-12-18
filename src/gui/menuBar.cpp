@@ -28,15 +28,12 @@
  *****************************************************************************/
 
 #include "menuBar.h"
-#include <QWebEngineSettings>
 
-MenuBar::MenuBar(Ui::MainWindow* ui, QWebEngineView *webEngineView, QObject* parent)
-     : QObject(parent),
-     ui(ui),
-     webEngineView(webEngineView)
+MenuBar::MenuBar(Ui::MainWindow* ui, MapBridge *mapBridge, QObject* parent)
+    : QObject(parent), mapBridge(mapBridge), ui(ui)
 {
-    char ** options;
-    const char * tmp = NinjaFindBinDir(options);
+    char **options = nullptr;
+    const char *tmp = NinjaFindBinDir(options);
     dataPath = QDir(QString::fromUtf8(tmp));
 
     // QMenu fileMenu "File" actions
@@ -51,18 +48,8 @@ MenuBar::MenuBar(Ui::MainWindow* ui, QWebEngineView *webEngineView, QObject* par
     //connect(ui->consoleDockWidget, &QDockWidget::visibilityChanged, ui->enableConsoleOutputAction, &QAction::setChecked);  // if closed from the QDockWidget itself, unchecks the menuAction
     connect(ui->writeConsoleOutputAction, &QAction::triggered, this, &MenuBar::writeConsoleOutputActionTriggered);
 
-    // QMenu toolsMenu "Tools" actions
-    ui->toolsMenu->addAction(tr("Wind vector preview (MapLibre)…"), this, [this] {
-        // Keep the experimental viewer independent of the simulation map and its WebChannel.
-        auto *preview = new QWebEngineView(this->webEngineView->window());
-        preview->setWindowFlag(Qt::Window);
-        preview->setAttribute(Qt::WA_DeleteOnClose);
-        preview->setWindowTitle(tr("WindNinja — Wind vector preview"));
-        preview->resize(1100, 760);
-        preview->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
-        preview->setUrl(QUrl("qrc:///map/preview.html"));
-        preview->show();
-    });
+    ui->optionsMenu->addAction(tr("Save map snapshot…"), this, &MenuBar::snapshotRequested);
+
     //connect(ui->resampleDataAction, &QAction::triggered, this, &MenuBar::resampleDataActionTriggered);
     connect(ui->writeBlankStationFileAction, &QAction::triggered, this, &MenuBar::writeBlankStationFileActionTriggered);
     connect(ui->setConfigurationOptionAction, &QAction::triggered, this, &MenuBar::setConfigurationOptionActionTriggered);
@@ -412,67 +399,9 @@ void MenuBar::enableConsoleOutputActionToggled(bool toggled)
 
 void MenuBar::loadMapVisualizationActionTriggered()
 {
-    QString dir = ui->outputDirectoryLineEdit->text();
-
-    QStringList files = QFileDialog::getOpenFileNames(
-        ui->centralwidget,
-        "Select files",
-        dir,
-        "WindNinja Files (*.kml *.fgbz);;KML Files (*.kml);;FlatGeoBuf Zip Files (*.fgbz)"
-        );
-
-    if (files.empty())
-    {
-        return;
-    }
-    else if (files.size() > 5)
-    {
-        QMessageBox::StandardButton result = QMessageBox::warning(
-            ui->centralwidget,
-            "Memory Usage Warning",
-            QString(
-                "Loading many simulations or large simulation files can use a "
-                "significant amount of system memory.\n\n"
-                "If available system memory is exhausted, WindNinja may become unresponsive "
-                "or crash.\n\n"
-                "If you encounter performance issues, try loading fewer simulations "
-                "or outputs with lower resolutions"
-            ),
-            QMessageBox::Cancel | QMessageBox::Ok
-        );
-
-        if (result == QMessageBox::Cancel)
-        {
-            return;
-        }
-    }
-
-    progress = new QProgressDialog("Loading map visualization files...", QString(), 0, 0, ui->centralwidget);
-    progress->setWindowModality(Qt::ApplicationModal);
-    progress->setMinimumDuration(0);
-    progress->setValue(0);
-
-    for (const QString &outFileStr : files)
-    {
-        qDebug() << "Map visualization outFile =" << outFileStr;
-
-        QString filePath = QUrl::fromLocalFile(outFileStr).toString();
-        QFileInfo info(outFileStr);
-        QString fileName = info.fileName();
-        qDebug() << "file url =" << filePath;
-        QString jsCall = QString("loadSimulation('%1', '%2');").arg(filePath, fileName);
-        webEngineView->page()->runJavaScript(jsCall);
-    }
-}
-
-void MenuBar::mapVisualizationLoadFinished()
-{
-    if (progress)
-    {
-        progress->close();
-        progress->deleteLater();
-        progress = nullptr;
-    }
-
-    qDebug() << "Map visualization loading finished";
+    const QStringList files = QFileDialog::getOpenFileNames(
+        ui->centralwidget, tr("Open wind fields"), ui->outputDirectoryLineEdit->text(),
+        tr("WindNinja wind fields (*.fgbz)"));
+    if (!files.isEmpty())
+        mapBridge->setRuns(files);
 }

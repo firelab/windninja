@@ -1,5 +1,27 @@
 'use strict';
 
+// Qt WebEngine 6.2 lacks the abort check MapLibre uses after fetching tiles.
+function installAbortCheck() {
+    if (typeof AbortSignal.prototype.throwIfAborted === 'function') return;
+    Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', {
+        configurable: true,
+        writable: true,
+        value() {
+            if (!this.aborted) return;
+            if ('reason' in this) throw this.reason;
+            throw new DOMException('The operation was aborted.', 'AbortError');
+        }
+    });
+}
+
+if (typeof AbortSignal.prototype.throwIfAborted !== 'function') {
+    installAbortCheck();
+    // Vector tile workers have their own AbortSignal prototype.
+    const workerUrl = maplibregl.getWorkerUrl();
+    const bootstrap = `(${installAbortCheck})(); importScripts(${JSON.stringify(workerUrl)});`;
+    maplibregl.setWorkerUrl(URL.createObjectURL(new Blob([bootstrap], {type: 'text/javascript'})));
+}
+
 const element = id => document.getElementById(id);
 
 function statusText(text, error = false) {
@@ -7,7 +29,7 @@ function statusText(text, error = false) {
     element('message').classList.toggle('error', error);
 }
 
-async function readWindFile(file) {
+async function readWindFile(file, showProgress = true) {
     const zip = await JSZip.loadAsync(file);
     const entries = zip.file(/\.fgb$/i);
     if (entries.length !== 1) throw new Error('Select a WindNinja archive containing one .fgb file.');
@@ -16,13 +38,80 @@ async function readWindFile(file) {
     for await (const feature of flatgeobuf.deserialize(data)) {
         field.add(feature);
         if (field.count % 8192 === 0) {
-            statusText('Reading ' + field.count.toLocaleString() + ' cells…');
+            if (showProgress) statusText('Reading ' + field.count.toLocaleString() + ' cells…');
             await new Promise(resolve => setTimeout(resolve, 0));
         }
     }
     if (!field.count) throw new Error('This archive contains no wind vectors.');
-    const legend = zip.file(/_legend\.bmp$/i)[0];
-    return {field, legend: legend ? await legend.async('blob') : null};
+    return {field, legend: showProgress ? await readLegend(zip, field) : null};
+}
+
+function reportBasemapError(source, error) {
+    // MapLibre includes the full tile URL in some errors. Keep tokens out of logs.
+    const detail = String(error?.message || error || 'Unknown error')
+        .replace(/([?&]access_token=)[^&\s"']+/gi, '$1[redacted]');
+    const status = error?.status ? 'HTTP ' + error.status + ' ' : '';
+    const message = 'Basemap ' + source + ': ' + status + detail;
+    console.error(message);
+    element('tileError').textContent = message.split('https://')[0].slice(0, 160);
+}
+
+// Qt reports status 0 for file URLs.
+function readRunArchive(url) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', url);
+        xhr.responseType = 'arraybuffer';
+        xhr.onload = () => {
+            if ((xhr.status === 0 || xhr.status === 200) && xhr.response?.byteLength) {
+                resolve(xhr.response);
+            } else {
+                reject(new Error('Missing or empty simulation archive.'));
+            }
+        };
+        xhr.onerror = () => reject(new Error('Cannot read simulation archive.'));
+        xhr.send();
+    });
+}
+
+function updateRunControls(loading) {
+    const selector = element('run');
+    const index = selector.selectedIndex;
+    selector.disabled = loading;
+    // Qt supplies the newest run first. Previous moves toward lower run numbers.
+    element('previousRun').disabled = loading || index < 0 || index === selector.length - 1;
+    element('nextRun').disabled = loading || index <= 0;
+    selector.title = index < 0 ? '' : selector.options[index].text;
+}
+
+function connectMap(load, clearWind, map) {
+    if (!window.qt?.webChannelTransport) return;
+    new QWebChannel(qt.webChannelTransport, channel => {
+        const bridge = channel.objects.bridge;
+        const selector = element('run');
+        function step(delta) {
+            selector.selectedIndex += delta;
+            selector.onchange();
+        }
+        element('previousRun').onclick = () => step(1);
+        element('nextRun').onclick = () => step(-1);
+        bridge.runsAvailable.connect(runs => {
+            selector.replaceChildren();
+            element('runBar').hidden = runs.length < 2;
+            if (!runs.length) {
+                clearWind();
+                return;
+            }
+            runs.forEach((run, index) => {
+                selector.add(new Option((runs.length - index) + ' · ' + run.name, index));
+            });
+            selector.onchange = () => load(runs[selector.selectedIndex]);
+            selector.selectedIndex = 0;
+            selector.onchange();
+        });
+        setupMapInputs(map, bridge);
+        bridge.ready();
+    });
 }
 
 function setupBasemaps(map) {
@@ -32,7 +121,7 @@ function setupBasemaps(map) {
     let revision = 0;
 
     function addLayer(layer) {
-        map.addLayer(layer, 'wind-halo');
+        map.addLayer(layer, map.getLayer('dem-image') ? 'dem-image' : 'wind-halo');
         layers.push(layer.id);
     }
 
@@ -61,7 +150,7 @@ function setupBasemaps(map) {
             // ArcGIS publishes relative resource paths and a service URL instead of TileJSON.
             if (!forestStyle) {
                 const response = await fetch(basemapUrls.forest + '/resources/styles/root.json');
-                if (!response.ok) throw new Error(response.statusText);
+                if (!response.ok) throw new Error('HTTP ' + response.status + ' ' + response.statusText);
                 const style = await response.json();
                 if (current !== revision) return;
                 map.setGlyphs(basemapUrls.forest + '/resources/fonts/{fontstack}/{range}.pbf');
@@ -84,13 +173,90 @@ function setupBasemaps(map) {
     }
 
     selector.disabled = false;
-    selector.onchange = () => select().catch(() => {
-        element('tileError').textContent = 'Basemap unavailable. Try another basemap.';
-    });
+    selector.onchange = () => {
+        const name = selector.value;
+        const pending = select();
+        const request = revision;
+        pending.catch(error => {
+            if (revision === request) reportBasemapError(name, error);
+        });
+    };
     selector.onchange();
 }
 
-function startPreview() {
+function expandLayers(expanded) {
+    element('layerBody').hidden = !expanded;
+    element('layersToggle').setAttribute('aria-expanded', String(expanded));
+}
+
+function mapPadding(margin) {
+    const width = element('layers').offsetWidth;
+    const reserve = !element('layerBody').hidden && element('map').clientWidth > width + 260;
+    const bottom = element('runBar').hidden ? margin : 80;
+    return {top: margin, bottom, left: margin, right: margin + (reserve ? width : 0)};
+}
+
+// Only read the paired initialization archive on demand. Keep its source
+// available across visibility changes, but discard it when the run changes.
+function setupModelWinds(map, popup) {
+    const toggle = element('model');
+    const status = element('modelStatus');
+    const empty = {type: 'FeatureCollection', features: []};
+    let current;
+    map.addSource('model-wind', {type: 'geojson', tolerance: 0, data: empty});
+    map.addLayer({id: 'model-arrows', type: 'line', source: 'model-wind',
+        layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'},
+        paint: {'line-color': '#8535bd', 'line-width': 2.5}});
+    map.on('click', 'model-arrows', event => {
+        const p = event.features[0].properties;
+        popup.setLngLat(event.lngLat).setText('Weather model · ' + p.speed + ' ' + current.units +
+            ' · ' + (p.calm ? 'Calm' : p.dir + '° from')).addTo(map);
+    });
+
+    function update() {
+        const visible = toggle.checked && !toggle.disabled;
+        map.setLayoutProperty('model-arrows', 'visibility', visible ? 'visible' : 'none');
+        if (!visible) {
+            status.textContent = '';
+            return;
+        }
+        status.textContent = current.loaded ? 'Purple arrows · initialization' : 'Loading model winds…';
+        if (current.loaded || current.loading) return;
+        const run = current;
+        run.loading = true;
+        readRunArchive(run.url).then(data => readWindFile(data, false)).then(({field}) => {
+            if (run !== current) return;
+            map.getSource('model-wind').setData({type: 'FeatureCollection', features: field.features});
+            run.loaded = true;
+            update();
+        }).catch(error => {
+            if (run !== current) return;
+            run.loading = false;
+            if (toggle.checked) {
+                toggle.checked = false;
+                update();
+                status.textContent = 'Model winds unavailable. ' + error.message;
+            }
+        });
+    }
+    toggle.onchange = () => {
+        popup.remove();
+        update();
+    };
+    return file => {
+        current = {url: file?.modelUrl, units: file?.units};
+        toggle.disabled = !current.url;
+        toggle.parentElement.title = current.url ? '' : 'Requires weather model output for this run';
+        if (!current.url) toggle.checked = false;
+        map.getSource('model-wind').setData(empty);
+        update();
+    };
+}
+
+function startMap() {
+    const layers = element('layersToggle');
+    layers.onclick = () => expandLayers(element('layerBody').hidden);
+    expandLayers(element('map').clientWidth >= 540);
     const map = new maplibregl.Map({
         container: 'map', center: [-110, 45], zoom: 4, maxZoom: 21,
         renderWorldCopies: false, maxPitch: 75,
@@ -99,11 +265,36 @@ function startPreview() {
             layers: [{id: 'paper', type: 'background', paint: {'background-color': '#e2e9ec'}}]
         }
     });
-    map.addControl(new maplibregl.NavigationControl({visualizePitch: true}));
+    map.addControl(new maplibregl.NavigationControl({visualizePitch: true}), 'top-left');
+    const extents = element('extents');
+    map.addControl({onAdd: () => extents, onRemove: () => extents.remove()}, 'top-left');
     new ResizeObserver(() => map.resize()).observe(element('map'));
     const popup = new maplibregl.Popup();
     const tracer = new WindTracer(element('flow'), map);
-    let field, filename;
+    let field, filename, units, setModel;
+    const vectors = element('vectors');
+    const opacity = element('windOpacity');
+    const spacing = element('spacing');
+    const showLegend = element('showLegend');
+    const legend = element('legend');
+
+    function updateVectors() {
+        const visible = vectors.checked;
+        opacity.disabled = spacing.disabled = !field || !visible;
+        for (const id of ['wind-halo', 'arrows'])
+            map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+        if (!visible) popup.remove();
+    }
+    vectors.onchange = updateVectors;
+    opacity.oninput = () => {
+        element('windPercent').textContent = opacity.value + '%';
+        for (const id of ['wind-halo', 'arrows'])
+            map.setPaintProperty(id, 'line-opacity', Number(opacity.value) / 100);
+    };
+    showLegend.onchange = () => {
+        legend.hidden = !showLegend.checked || showLegend.disabled;
+    };
+    let loadRevision = 0;
 
     function updateFlow() {
         const enabled = element('particles').checked;
@@ -113,46 +304,69 @@ function startPreview() {
     }
     element('particles').onchange = updateFlow;
 
-    function fit() {
-        map.fitBounds(field.bounds, {pitch: map.getTerrain() ? map.getPitch() : 0,
-            bearing: map.getBearing(), padding: 40, duration: 0, maxZoom: 19});
+    function clearWind() {
+        ++loadRevision;
+        field = filename = undefined;
+        popup.remove();
+        map.getSource('wind').setData({type: 'FeatureCollection', features: []});
+        element('run').selectedIndex = -1;
+        updateRunControls(false);
+        element('particles').checked = false;
+        element('particles').disabled = true;
+        map.fire('windbounds', {bounds: null});
+        element('counts').textContent = '';
+        vectors.disabled = showLegend.disabled = element('clearWind').disabled = true;
+        updateVectors();
+        setModel(null);
+        displayLegend(null);
+        legend.hidden = true;
+        updateFlow();
+        statusText('');
     }
 
     async function load(file) {
         if (!file) return;
-        element('open').disabled = true;
+        const revision = ++loadRevision;
+        updateRunControls(true);
         statusText('Reading ' + file.name + '…');
         try {
-            const next = await readWindFile(file);
+            const archive = await readRunArchive(file.url);
+            const next = await readWindFile(archive);
+            if (revision !== loadRevision) return;
             popup.remove();
             map.getSource('wind').setData({type: 'FeatureCollection', features: next.field.features});
             field = next.field;
             element('particles').disabled = false;
             updateFlow();
             filename = file.name;
+            units = next.legend.unit || speedUnit(file.units);
             element('counts').textContent = next.field.count.toLocaleString() + ' cells';
-            const legend = element('legend');
-            if (legend.src) URL.revokeObjectURL(legend.src);
-            legend.removeAttribute('src');
-            legend.hidden = !next.legend;
-            if (next.legend) legend.src = URL.createObjectURL(next.legend);
-            element('fit').disabled = false;
-            fit();
+            vectors.disabled = element('clearWind').disabled = false;
+            updateVectors();
+            setModel(file);
+            showLegend.disabled = !displayLegend(next.legend, units);
+            showLegend.onchange();
+            map.fire('windbounds', {bounds: field.bounds});
             statusText(filename + ' · Click a symbol to inspect exported values');
         } catch (error) {
+            if (revision !== loadRevision) return;
+            element('run').selectedIndex = -1;
             statusText('Cannot load ' + file.name + '. ' + error.message +
                 (filename ? ' Still showing ' + filename : ''), true);
         } finally {
-            element('open').disabled = false;
+            if (revision === loadRevision) {
+                updateRunControls(false);
+            }
         }
     }
 
     map.on('error', event => {
         if (event.sourceId === 'elevation') {
             if (map.getTerrain()) element('terrainError').textContent = 'Elevation tiles unavailable.';
-        } else if (event.sourceId && event.sourceId !== 'wind') {
-            element('tileError').textContent = 'Some basemap tiles could not load.';
+        } else if (event.sourceId && Object.prototype.hasOwnProperty.call(basemapUrls, event.sourceId)) {
+            reportBasemapError(event.sourceId, event.error);
         } else {
+            console.error('MapLibre: ' + String(event.error.message).split('?')[0]);
             statusText(event.error.message, true);
         }
     });
@@ -195,30 +409,25 @@ function startPreview() {
             const {properties} = event.features[0];
             const direction = properties.calm ? 'Calm' : properties.dir + '° from';
             popup.setLngLat(event.lngLat)
-                .setText('Speed ' + properties.speed + ' (output units) · ' + direction)
+                .setText('Speed ' + properties.speed + ' ' + (units || 'output units') + ' · ' + direction)
                 .addTo(map);
         });
-        element('spacing').onchange = event => {
+        setModel = setupModelWinds(map, popup);
+        spacing.onchange = event => {
             const stride = Number(event.target.value);
             for (const id of ['wind-halo', 'arrows']) {
-                map.setLayoutProperty(id, 'visibility', stride ? 'visible' : 'none');
                 map.setFilter(id, ['>=', ['get', 'stride'], stride]);
             }
         };
-        element('fit').onclick = fit;
-        element('open').disabled = false;
-        element('open').onclick = () => element('file').click();
-        element('file').onchange = event => {
-            load(event.target.files[0]);
-            event.target.value = '';
-        };
+        element('clearWind').onclick = clearWind;
         setupBasemaps(map);
-        statusText('Open a WindNinja .fgbz file to preview the wind field.');
+        statusText('');
+        connectMap(load, clearWind, map);
     });
 }
 
 try {
-    startPreview();
+    startMap();
 } catch (error) {
-    statusText('MapLibre could not start. Check WebGL support or use the main map. ' + error.message, true);
+    statusText('MapLibre could not start. Check WebGL support. ' + error.message, true);
 }

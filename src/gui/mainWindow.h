@@ -118,7 +118,6 @@ private slots:
     void outputDirectoryButtonClicked();
     void outputDirectoryOpenButtonClicked();
     void cancelSolve();
-    void finishedLoadingMap();
     void captureMapSnapshot();
 
 private:
@@ -167,7 +166,6 @@ private:
 
     void writeSettings();
     void readSettings();
-    void waitForLeaflet();
 
 };
 #endif // MAINWINDOW_H

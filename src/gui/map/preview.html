@@ -2,74 +2,176 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Wind vector preview</title>
+<title>WindNinja map</title>
 <link rel="stylesheet" href="maplibre/maplibre-gl.css">
 <style>
     body { margin: 0; font: 14px system-ui, sans-serif; color: #1c3744; display: flex;
            flex-direction: column; height: 100vh; }
-    header, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
-                     padding: 10px 16px; background: #f7fafb; }
+    footer { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px;
+             padding: 0 12px; background: #f7fafb; font-size: 13px; max-height: 20vh; overflow: auto; }
+    footer span:empty { display: none; }
+    footer span { padding: 5px 0; }
     label { display: flex; align-items: center; gap: 6px; }
     button, select { font: inherit; padding: 5px 10px; }
     main { flex: 1; min-height: 0; position: relative; }
     #map { height: 100%; }
+    :root { accent-color: #126678; }
+    button, select { color: inherit; background: white; border: 1px solid #bacbd2; border-radius: 4px; }
+    button:not(:disabled), select:not(:disabled), input { cursor: pointer; }
+    button:not(:disabled):hover { background: #e7f4f6; }
+    button:disabled, select:disabled { color: #75828a; background: #edf1f3; }
+    #layers { position: absolute; top: 10px; right: 10px; z-index: 2; max-height: calc(100% - 20px);
+              display: flex; flex-direction: column; max-width: calc(100% - 20px);
+              background: #fff; box-shadow: 0 2px 12px #14384438; border-radius: 7px; font-size: 13px; }
+    #layersToggle { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+                    border: 0; padding: 9px 13px; font-weight: 600; color: #114954; flex: none; }
+    #layersToggle::after { content: '−'; font-size: 16px; }
+    #layersToggle[aria-expanded="false"]::after { content: '+'; }
+    #layerBody { width: 234px; max-width: 100%; overflow: auto; overscroll-behavior: contain; }
+    section { border-top: 1px solid #dbe5e9; padding: 10px 13px; }
+    h2 { font-size: 12px; color: #486977; margin: 0 0 6px; }
+    section label { min-height: 25px; }
+    section select { min-width: 0; max-width: 100%; flex: 1; padding: 4px; }
+    section input { margin: 0; }
+    input[type=range] { min-width: 0; flex: 1; width: 65px; }
+    section output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+    .slider { color: #48616f; font-size: 12px; }
+    .actions { display: flex; gap: 5px; flex-wrap: wrap; }
+    .actions button { padding: 5px 7px; flex: 1; white-space: nowrap; }
+    #modelStatus { color: #6941a0; font-size: 12px; }
+    #basemap { width: 100%; }
+    #extents button { display: grid; place-items: center; color: #253c45; }
+    #extents button:disabled { opacity: 0.38; }
+    #runBar { position: absolute; bottom: 32px; left: 50%; transform: translateX(-50%);
+              z-index: 1; display: flex; gap: 4px; align-items: center; background: white;
+              border-radius: 6px; box-shadow: 0 2px 10px #14384438; padding: 4px;
+              width: min(390px, calc(100% - 32px)); }
+    #runBar[hidden] { display: none; }
+    #runBar button { padding: 4px; display: grid; place-items: center; width: 30px; height: 30px; }
+    #run { flex: 1; min-width: 0; height: 30px; font-size: 13px; }
+    #runBar:not([hidden]) ~ #legend { bottom: 80px; max-height: calc(50% - 40px); }
+    #runBar:not([hidden]) ~ #layers { max-height: calc(100% - 90px); }
+    #drawHint { z-index: 3; position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+                background: #123a57; color: white; padding: 6px 10px; pointer-events: none; }
+    .domain-handle { width: 13px; height: 13px; border: 2px solid #0075bb;
+                     background: white; border-radius: 50%; cursor: move; }
     #flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     [hidden] { display: none; }
-    #legend { position: absolute; left: 12px; bottom: 28px; z-index: 1; max-width: 30%;
-              max-height: 55%; box-shadow: 0 1px 6px #0003; }
-    #message { flex: 1; }
+    #legend { position: absolute; left: 12px; bottom: 28px; z-index: 1; width: min(188px, 43%);
+              max-height: 55%; overflow: auto; background: white; border-radius: 9px;
+              box-shadow: 0 2px 12px #14384438; }
+    #legend img:not([hidden]) { display: block; width: 100%; }
+    #originalScale summary { padding: 7px 14px; border-top: 1px solid #d9e5e9;
+                             color: #126678; cursor: pointer; font-size: 12px; }
+    #message { flex: 1; overflow-wrap: anywhere; }
     #message.error { color: #a52320; }
-    footer { font-size: 13px; }
 </style>
 </head>
 <body>
-<header>
-    <button id="open" disabled>Open .fgbz…</button>
-    <input type="file" id="file" accept=".fgbz" hidden>
-    <button id="fit" disabled>Fit field</button>
-    <label>Arrow spacing
-        <select id="spacing">
-            <option value="0">Hide arrows</option>
-            <option value="4">Every fourth cell</option>
-            <option value="2">Every other cell</option>
-            <option value="1" selected>All cells</option>
-        </select>
-    </label>
-    <label>Basemap
-        <select id="basemap" disabled>
-            <option value="streets">Streets</option>
-            <option value="satellite">Satellite</option>
-            <option value="topographic">Topographic</option>
-            <option value="usgs">USGS Topographic</option>
-            <option value="forest">Forest Service Topographic</option>
-            <option value="none">None (offline)</option>
-        </select>
-    </label>
-    <label><input id="terrain" type="checkbox" disabled>3D terrain</label>
-    <label id="relief" hidden>Relief
-        <input id="scale" type="range" min="0.5" max="3" step="0.1" value="1">
-        <output id="factor" for="scale">1.0×</output>
-    </label>
-    <label><input id="particles" type="checkbox" disabled>Particle flow</label>
-</header>
 <main>
     <div id="map"></div>
+    <div id="extents" class="maplibregl-ctrl maplibregl-ctrl-group">
+        <button id="fitDomain" title="Fit domain" aria-label="Fit domain" disabled>
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M2 7V2h5m6 0h5v5m0 6v5h-5m-6 0H2v-5"/>
+                <rect x="5.5" y="6.5" width="9" height="7"/>
+            </svg>
+        </button>
+    </div>
+    <nav id="runBar" aria-label="Simulation runs" hidden>
+        <button id="previousRun" title="Previous run" aria-label="Previous run" disabled>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M12 2 3 8l9 6z"/></svg>
+        </button>
+        <select id="run" aria-label="Simulation run"></select>
+        <button id="nextRun" title="Next run" aria-label="Next run" disabled>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2l9 6-9 6z"/></svg>
+        </button>
+    </nav>
+    <aside id="layers" aria-label="Map layers">
+        <button id="layersToggle" aria-controls="layerBody" aria-expanded="true">Layers</button>
+        <div id="layerBody">
+            <section>
+                <h2><label for="basemap">Basemap</label></h2>
+                <select id="basemap" disabled>
+                    <option value="streets">Streets</option>
+                    <option value="satellite">Satellite</option>
+                    <option value="topographic">Topographic</option>
+                    <option value="usgs">USGS Topographic</option>
+                    <option value="forest">Forest Service Topographic</option>
+                    <option value="none">None (offline)</option>
+                </select>
+            </section>
+            <section>
+                <h2>Surface</h2>
+                <label><input id="boundary" type="checkbox" checked disabled>DEM boundary</label>
+                <label><input id="showDem" type="checkbox" checked disabled>DEM elevation</label>
+                <label class="slider">Opacity
+                    <input id="demOpacity" type="range" min="0" max="100" value="78" disabled aria-label="DEM opacity">
+                    <output id="demPercent" for="demOpacity">78%</output>
+                </label>
+                <label><input id="terrain" type="checkbox" disabled>3D terrain</label>
+                <label class="slider" id="relief" hidden>Relief
+                    <input id="scale" type="range" min="0.5" max="3" step="0.1" value="1">
+                    <output id="factor" for="scale">1.0×</output>
+                </label>
+            </section>
+            <section id="setupTools" hidden>
+                <h2>Observations</h2>
+                <label><input id="stations" type="checkbox">Weather stations</label>
+            </section>
+            <section>
+                <h2>Simulation results</h2>
+                <label><input id="vectors" type="checkbox" checked disabled>Wind vectors</label>
+                <label class="slider">Opacity
+                    <input id="windOpacity" type="range" min="0" max="100" value="94" disabled aria-label="Vector opacity">
+                    <output id="windPercent" for="windOpacity">94%</output>
+                </label>
+                <label>Spacing
+                    <select id="spacing" disabled>
+                        <option value="4">Every fourth cell</option>
+                        <option value="2">Every other cell</option>
+                        <option value="1" selected>All cells</option>
+                    </select>
+                </label>
+                <label><input id="particles" type="checkbox" disabled>Particle flow</label>
+                <label><input id="showLegend" type="checkbox" checked disabled>Wind legend</label>
+                <label><input id="model" type="checkbox" disabled>Weather model winds</label>
+                <div id="modelStatus" role="status"></div>
+            </section>
+            <section class="actions">
+                <button id="clearWind" disabled>Clear results</button>
+            </section>
+        </div>
+    </aside>
+    <div id="drawHint" hidden>Drag across the map to select the download area</div>
     <canvas id="flow" hidden></canvas>
-    <img hidden id="legend" alt="WindNinja speed legend">
+    <aside id="legend" hidden aria-label="Wind speed legend">
+        <img id="speedKey" alt="Wind speed">
+        <details id="originalScale" hidden>
+            <summary>Original scale and units</summary>
+            <img id="originalBitmap" alt="Original wind speed legend">
+        </details>
+    </aside>
 </main>
 <footer>
     <span role="status" id="message">Starting MapLibre…</span>
     <span id="flowStatus"></span>
+    <span id="demStatus" role="status"></span>
+    <span id="stationStatus" role="status"></span>
     <span id="terrainError" role="status"></span>
     <span id="tileError" role="status"></span>
     <span id="counts"></span>
 </footer>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="maplibre/maplibre-gl.js"></script>
-<script src="leaflet/jszip/jszip.min.js"></script>
-<script src="leaflet/flatGeoBuf/flatgeobuf-geojson.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/flatgeobuf-geojson.min.js"></script>
 <script src="js/windField.js"></script>
 <script src="js/windFlow.js"></script>
 <script src="js/basemaps.js"></script>
+<script src="js/stationUrl.js"></script>
+<script src="js/mapSetup.js"></script>
+<script src="js/windLegend.js"></script>
 <script src="js/windPreview.js"></script>
 </body>
 </html>

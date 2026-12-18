@@ -3,7 +3,7 @@
  * $Id$
  *
  * Project:  WindNinja Qt GUI
- * Purpose:  Connects the Qt GUI to the map.html using a Bridge
+ * Purpose:  Connects the Qt GUI to the MapLibre map
  * Author:   Mason Willman <mason.willman@usda.gov>
  *
  ******************************************************************************
@@ -28,44 +28,176 @@
  *****************************************************************************/
 
 #include "mapBridge.h"
+#include <QtConcurrent/QtConcurrentRun>
+#include <QFutureWatcher>
+#include <QBuffer>
+#include <QImage>
+#include <QUrl>
+#include <QtMath>
+#include <cpl_string.h>
+#include <QFileInfo>
+#include <gdal_utils.h>
+#include <cmath>
+#include <memory>
+#include <vector>
+#include <algorithm>
 
-void MapBridge::receiveBoundingBox(const QString &jsonCoords)
- {
-    QJsonDocument doc = QJsonDocument::fromJson(jsonCoords.toUtf8());
-    if (!doc.isObject())
+void MapBridge::setRuns(const QStringList &files, const QString &units, const QStringList &initialization)
+{
+    runs.clear();
+    for (const QString &path : files)
     {
-        qWarning() << "Invalid bounding box JSON";
+        const QFileInfo file(path);
+        QVariantMap run{
+            {"name", file.fileName()},
+            {"url", QUrl::fromLocalFile(file.absoluteFilePath()).toString(QUrl::FullyEncoded)},
+            {"units", units}
+        };
+        const QString model = initialization.value(runs.size());
+        if (model.endsWith(".fgbz", Qt::CaseInsensitive))
+            run["modelUrl"] = QUrl::fromLocalFile(QFileInfo(model).absoluteFilePath()).toString(QUrl::FullyEncoded);
+        runs.append(run);
+    }
+    emit runsAvailable(runs);
+}
+
+void MapBridge::setDrawing(bool drawing)
+{
+    mapSetup["box"] = QVariantList{};
+    mapSetup["editable"] = false;
+    mapSetup["drawing"] = drawing;
+    emit setupChanged();
+}
+
+bool MapBridge::setBounds(double north, double south, double east, double west, bool editable)
+{
+    if (!(north <= 90 && south >= -90 && east <= 180 && west >= -180 &&
+          north > south && east > west))
+        return false;
+    mapSetup["box"] = QVariantList{west, south, east, north};
+    mapSetup["editable"] = editable;
+    mapSetup["drawing"] = false;
+    emit setupChanged();
+    return true;
+}
+
+void MapBridge::setDemCorners(const double *corners)
+{
+    QVariantList points;
+    for (int i = 0; i < 8; i += 2)
+        points.append(QVariant(QVariantList{corners[i], corners[i + 1]}));
+    mapSetup["dem"] = points;
+    setDrawing(false);
+}
+
+void MapBridge::setStations(const QStringList &ids)
+{
+    mapSetup["stations"] = ids;
+    emit setupChanged();
+}
+
+void MapBridge::setStationBuffer(double miles)
+{
+    const auto points = mapSetup.value("dem").toList();
+    if (points.isEmpty()) return;
+    double west = 180, east = -180, south = 90, north = -90;
+    for (const auto &point : points)
+    {
+        const auto xy = point.toList();
+        west = std::min(west, xy[0].toDouble());
+        east = std::max(east, xy[0].toDouble());
+        south = std::min(south, xy[1].toDouble());
+        north = std::max(north, xy[1].toDouble());
+    }
+    // Preserve the station search overlay's existing miles-per-degree approximation.
+    const double dy = miles / 69.0;
+    const double dx = dy / std::cos(qDegreesToRadians((south + north) / 2));
+    setBounds(north + dy, south - dy, east + dx, west - dx, false);
+}
+
+void MapBridge::selectDomain(double north, double south, double east, double west)
+{
+    if (setBounds(north, south, east, west))
+        emit boundingBoxReceived(north, south, east, west);
+}
+
+// Reproject only a display copy. MapLibre image corners are NW, NE, SE, SW.
+static QVariantMap renderDem(const QString &path)
+{
+    QVariantMap result{{"name", QFileInfo(path).fileName()}};
+    using Dataset = std::unique_ptr<void, decltype(&GDALClose)>;
+    Dataset source(GDALOpen(path.toUtf8().constData(), GA_ReadOnly), GDALClose);
+    if (!source) return result;
+
+    constexpr int size = 768;
+    QStringList args{"-of", "MEM", "-t_srs", "EPSG:3857", "-ts", QString::number(size),
+                     QString::number(size), "-ot", "Float32", "-dstnodata", "nan"};
+    char **options = nullptr;
+    for (const auto &arg : args) options = CSLAddString(options, arg.toUtf8().constData());
+    auto *warp = GDALWarpAppOptionsNew(options, nullptr);
+    CSLDestroy(options);
+    if (!warp) return result;
+    GDALDatasetH input = source.get();
+    Dataset raster(GDALWarp("", nullptr, 1, &input, warp, nullptr), GDALClose);
+    GDALWarpAppOptionsFree(warp);
+    double gt[6];
+    if (!raster || GDALGetGeoTransform(raster.get(), gt) != CE_None) return result;
+
+    std::vector<float> samples(size * size);
+    if (GDALRasterIO(GDALGetRasterBand(raster.get(), 1), GF_Read, 0, 0, size, size,
+                     samples.data(), size, size, GDT_Float32, 0, 0) != CE_None) return result;
+    double low = INFINITY, high = -INFINITY;
+    for (float z : samples)
+    {
+        if (!std::isfinite(z)) continue;
+        low = std::min(low, double(z));
+        high = std::max(high, double(z));
+    }
+    if (!std::isfinite(low)) return result;
+
+    QImage image(size, size, QImage::Format_ARGB32);
+    for (int y = 0; y < size; ++y)
+    {
+        auto *row = reinterpret_cast<QRgb *>(image.scanLine(y));
+        for (int x = 0; x < size; ++x)
+        {
+            const float z = samples[y * size + x];
+            const double t = high > low ? (z - low) / (high - low) : 0.5;
+            row[x] = std::isfinite(z) ? qRgb(35 + 216*t, 93 + 145*t, 98 + 86*t) : 0;
+        }
+    }
+    QBuffer bytes;
+    bytes.open(QIODevice::WriteOnly);
+    if (!image.save(&bytes, "PNG")) return result;
+    auto corner = [&](int x, int y) {
+        constexpr double radius = 6378137.0;
+        return QVariantList{qRadiansToDegrees((gt[0] + x * gt[1]) / radius),
+                            qRadiansToDegrees(std::atan(std::sinh((gt[3] + y * gt[5]) / radius)))};
+    };
+    result["corners"] = QVariantList{corner(0, 0), corner(size, 0), corner(size, size), corner(0, size)};
+    result["url"] = "data:image/png;base64," + QString::fromLatin1(bytes.data().toBase64());
+    return result;
+}
+
+void MapBridge::setDemFile(const QString &path)
+{
+    demPath = path;
+    if (previewRequested) requestDem();
+}
+
+void MapBridge::requestDem()
+{
+    previewRequested = true;
+    const int revision = ++demRevision;
+    if (demPath.isEmpty())
+    {
+        emit demReady({});
         return;
     }
-
-    QJsonObject obj = doc.object();
-
-    double north = obj["north"].toDouble();
-    double south = obj["south"].toDouble();
-    double east = obj["east"].toDouble();
-    double west = obj["west"].toDouble();
-
-    emit boundingBoxReceived(north, south, east, west);
-}
-
-void MapBridge::invalidKMZ(const QString &fileName)
-{
-    const QString message = QString("Unable to load kml/kmz: %1").arg(fileName);
-    qDebug() << message;
-    emit writeToConsoleSignal(message, Qt::red);
-}
-
-void MapBridge::mapLayersLoadingFinished()
-{
-    emit mapLayersLoadingFinishedSignal();
-}
-
-void MapBridge::loadMapLayers()
-{
-    emit loadMapLayersSignal();
-}
-
-void MapBridge::captureMapSnapshot()
-{
-    emit captureMapSnapshotSignal();
+    auto *watcher = new QFutureWatcher<QVariantMap>(this);
+    connect(watcher, &QFutureWatcher<QVariantMap>::finished, this, [this, watcher, revision]() {
+        if (revision == demRevision) emit demReady(watcher->result());
+        watcher->deleteLater();
+    });
+    watcher->setFuture(QtConcurrent::run(renderDem, demPath));
 }

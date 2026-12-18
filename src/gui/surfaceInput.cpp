@@ -30,11 +30,11 @@
 #include "surfaceInput.h"
 
 SurfaceInput::SurfaceInput(Ui::MainWindow *ui,
-                                   QWebEngineView *webEngineView,
+                                   MapBridge *mapBridge,
                                    QObject* parent)
     : QObject(parent),
       ui(ui),
-      webEngineView(webEngineView)
+      mapBridge(mapBridge)
 {
     progress = nullptr;
 
@@ -189,14 +189,7 @@ void SurfaceInput::meshResolutionUnitsComboBoxCurrentIndexChanged(int index)
 
 void SurfaceInput::elevationInputTypePushButtonClicked()
 {
-    if(ui->elevationInputTypePushButton->isChecked())
-    {
-        webEngineView->page()->runJavaScript("startRectangleDrawing();");
-    }
-    else
-    {
-        webEngineView->page()->runJavaScript("stopRectangleDrawing();");
-    }
+    mapBridge->setDrawing(ui->elevationInputTypePushButton->isChecked());
 }
 
 void SurfaceInput::boundingBoxReceived(double north, double south, double east, double west)
@@ -246,12 +239,7 @@ void SurfaceInput::boundingBoxLineEditsTextChanged()
             ui->pointRadiusLonLineEdit->setText(QString::number(pointRadius[1]));
             ui->pointRadiusRadiusLineEdit->setText(QString::number(pointRadius[2]));
 
-            QString js = QString("drawBoundingBox(%1, %2, %3, %4);")
-            .arg(north, 0, 'f', 10)
-                .arg(south, 0, 'f', 10)
-                .arg(east,  0, 'f', 10)
-                .arg(west,  0, 'f', 10);
-            webEngineView->page()->runJavaScript(js);
+            mapBridge->setBounds(north, south, east, west);
         }
     }
 }
@@ -275,12 +263,7 @@ void SurfaceInput::pointRadiusLineEditsTextChanged()
             ui->boundingBoxSouthLineEdit->setText(QString::number(boundingBox[2]));
             ui->boundingBoxWestLineEdit->setText(QString::number(boundingBox[3]));
 
-            QString js = QString("drawBoundingBox(%1, %2, %3, %4);")
-                             .arg(boundingBox[0], 0, 'f', 10)
-                             .arg(boundingBox[2], 0, 'f', 10)
-                             .arg(boundingBox[1],  0, 'f', 10)
-                             .arg(boundingBox[3],  0, 'f', 10);
-            webEngineView->page()->runJavaScript(js);
+            mapBridge->setBounds(boundingBox[0], boundingBox[2], boundingBox[1], boundingBox[3]);
         }
     }
 }
@@ -302,17 +285,11 @@ void SurfaceInput::surfaceInputDownloadCancelButtonClicked()
     // ui->pointRadiusLonLineEdit->clear();
     // ui->pointRadiusRadiusLineEdit->clear();
 
-    webEngineView->page()->runJavaScript("stopRectangleDrawing();");
+    mapBridge->setDrawing(false);
 
     if(!ui->elevationInputFileLineEdit->property("fullpath").toString().isEmpty())
     {
-        QStringList cornerStrs;
-        for (int i = 0; i < 8; ++i)
-        {
-            cornerStrs << QString::number(DEMCorners[i], 'f', 8);
-        }
-        QString js = QString("drawDEM([%1]);").arg(cornerStrs.join(", "));
-        webEngineView->page()->runJavaScript(js);
+        mapBridge->setDemCorners(DEMCorners);
     }
 }
 
@@ -434,9 +411,10 @@ void SurfaceInput::elevationInputFileLineEditTextChanged(const QString &demFileP
 {
     AppState& state = AppState::instance();
 
-    webEngineView->page()->runJavaScript("stopRectangleDrawing();");
+    mapBridge->setDrawing(false);
 
     QString fullPath = ui->elevationInputFileLineEdit->property("fullpath").toString();
+    mapBridge->setDemFile(fullPath);
     QFileInfo file(fullPath);
     ui->outputDirectoryLineEdit->setText(file.absolutePath());
 
@@ -452,11 +430,7 @@ void SurfaceInput::elevationInputFileLineEditTextChanged(const QString &demFileP
     ui->meshResolutionSpinBox->setValue(computeMeshResolution(ui->meshResolutionComboBox->currentIndex(), ui->momentumSolverCheckBox->isChecked()));
     updateMeshResolutionByUnits();
 
-    QStringList cornerStrs;
-    for (int i = 0; i < 8; ++i)
-        cornerStrs << QString::number(DEMCorners[i], 'f', 8);
-    QString js = QString("drawDEM([%1]);").arg(cornerStrs.join(", "));
-    webEngineView->page()->runJavaScript(js);
+    mapBridge->setDemCorners(DEMCorners);
 
     state.GDALXSize = GDALXSize;
     state.GDALYSize = GDALYSize;
@@ -679,10 +653,7 @@ void SurfaceInput::fetchDEMFinished()
                 ui->elevationInputFileLineEdit->setToolTip(pendingDownloadDemFilePath);
                 ui->inputsStackedWidget->setCurrentIndex(3);
 
-                webEngineView->page()->runJavaScript("clearWindNinjaOutputTree();");
-                webEngineView->page()->runJavaScript("clearInitializationOutputTree();");
-                webEngineView->page()->runJavaScript("clearStationOutputTree();");
-                webEngineView->page()->runJavaScript("clearUnknownOutputTree();");
+                mapBridge->setRuns({});
             }
 
             //else  // if(retVal == false)

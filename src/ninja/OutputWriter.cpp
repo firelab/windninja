@@ -29,6 +29,7 @@
 *****************************************************************************/
 
 #include "OutputWriter.h"
+#include "cpl_json.h"
 
 const char * OutputWriter::NAME      = "name";
 const char * OutputWriter::SPEED     = "speed";
@@ -1274,6 +1275,24 @@ bool OutputWriter::_writeFlatGeoBufZip(std::string filename)
     {
         CPLError(CE_Warning, CPLE_AppDefined, "Failed to add legend file to ZIP archive.");
     }
+
+    // Keep the BMP for existing viewers. MapLibre needs the original class
+    // thresholds because the archived speed field has integer precision.
+    CPLJSONDocument legend;
+    CPLJSONObject root = legend.GetRoot();
+    root.Add("units", velocityUnits::getString(units));
+    CPLJSONArray classes;
+    for (int i = 0; i < NCOLORS; ++i)
+    {
+        CPLJSONObject band;
+        const std::string style = colors[i]->asOGRStyleString();
+        band.Add("color", style.substr(style.find('#'), 7));
+        band.Add("upper", split_vals[i + 1]);
+        classes.Add(band);
+    }
+    root.Add("classes", classes);
+    if (!legend.Save("/vsizip/{" + filename + "}/" + baseName + "_legend.json"))
+        CPLError(CE_Warning, CPLE_AppDefined, "Failed to add wind speed classes to ZIP archive.");
 
     if(hasDateTime == true && pszDateTimeLegendFile != nullptr && CPLCopyFile(vsiDateTimeLegendPath.c_str(), pszDateTimeLegendFile) != 0)
     {

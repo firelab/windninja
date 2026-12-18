@@ -29,10 +29,10 @@
 
 #include "pointInitializationInput.h"
 
-PointInitializationInput::PointInitializationInput(Ui::MainWindow* ui, QWebEngineView *webEngineView, QObject* parent)
+PointInitializationInput::PointInitializationInput(Ui::MainWindow* ui, MapBridge *mapBridge, QObject* parent)
     : QObject(parent),
     ui(ui),
-    webEngineView(webEngineView)
+    mapBridge(mapBridge)
 {
     connect(this, &PointInitializationInput::updateProgressMessageSignal, this, &PointInitializationInput::updateProgressMessage, Qt::QueuedConnection);
 
@@ -195,7 +195,7 @@ void PointInitializationInput::weatherStationDataDownloadCancelButtonClicked()
 {
     ui->pointInitializationTreeView->collapseAll();
     ui->inputsStackedWidget->setCurrentIndex(7);
-    webEngineView->page()->runJavaScript("clearBoundingBoxLayer();");
+    mapBridge->setDrawing(false);
 }
 
 void PointInitializationInput::weatherStationDataDownloadButtonClicked()
@@ -455,7 +455,7 @@ void PointInitializationInput::fetchStationDataFinished()
 void PointInitializationInput::weatherStationDataSourceComboBoxCurrentIndexChanged(int index)
 {
     ui->weatherStationDataSourceStackedWidget->setCurrentIndex(index);
-    webEngineView->page()->runJavaScript("clearBoundingBoxLayer();");
+    mapBridge->setDrawing(false);
 }
 
 void PointInitializationInput::weatherStationDataTimeComboBoxCurrentIndexChanged(int index)
@@ -536,7 +536,7 @@ void PointInitializationInput::pointInitializationTreeViewItemSelectionChanged(c
 
         QString fileName = QFileInfo(recentFileSelected).fileName();
         QString stationId = fileName.section('-', 0, 0);
-        stationIds.append("'" + stationId + "'");
+        stationIds.append(stationId);
 
         //qDebug() << "[GUI-Point] Selected file path:" << recentFileSelected;
         CPLDebug("STATION_FETCH", "Selected file path: %s", recentFileSelected.toStdString().c_str());
@@ -665,12 +665,7 @@ void PointInitializationInput::pointInitializationTreeViewItemSelectionChanged(c
         }
     }
 
-    QString javascript =
-        "updateSynopticStations([" +
-        stationIds.join(",") +
-        "]);";
-
-    webEngineView->page()->runJavaScript(javascript);
+    mapBridge->setStations(stationIds);
 
     emit updateState();
 }
@@ -834,11 +829,7 @@ void PointInitializationInput::updateTimeSteps()
 
 void PointInitializationInput::downloadFromDEMSpinBoxValueChanged(int value)
 {
-    QString javascript = QString(
-                             "drawBoundingBoxAroundDEM(%1);"
-                             ).arg(value);
-
-    webEngineView->page()->runJavaScript(javascript);
+    mapBridge->setStationBuffer(value);
 }
 
 void PointInitializationInput::updateDateTime()
