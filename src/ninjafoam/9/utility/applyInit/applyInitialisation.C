@@ -2,7 +2,7 @@
   =========                 |
   \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
    \\    /   O peration     |
-    \\  /    A nd           | Copyright (C) 2011-2014 OpenFOAM Foundation
+    \\  /    A nd           | Copyright held by original author
      \\/     M anipulation  |
 -------------------------------------------------------------------------------
 License
@@ -25,8 +25,16 @@ Application
     applyBoundaryLayer
 
 Description
-    Apply a simplified boundary-layer model to the velocity and
-    turbulence fields based on the "method done for inlet log velocity".    Used to say "1/7th power-law", but I need to verify that this isn't just an old comment.
+    Apply a log law velocity profile, to the internalField cells of the domain
+    using the reference velocity, reference height, and surface roughness parameters,
+    specified by the inlet patch boundary conditions.
+
+    Note: used to also set the turbulence fields, not just the velocity, but that was a long time ago.
+    It used to have a whole separate file, for defining and setting values, even for finding where
+    internalField cells/points matched inlet patch cellFaces/points, but that was from a long time ago.
+
+    Also note: Used to say "1/7th power-law", instead of "simplified boundary-layer model" and
+    "method done for inlet log velocity", but that must be leftover from a long time ago.
 
 \*---------------------------------------------------------------------------*/
 
@@ -38,12 +46,8 @@ Description
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// turbulence constants - file-scope
-
-
 int main(int argc, char *argv[])
 {
-
     #include "setRootCase.H"
 
     #include "createTime.H"
@@ -100,14 +104,12 @@ int main(int argc, char *argv[])
     volScalarField y = wallDist(mesh).y();          //distance to nearest wall
     //volScalarField y(mesh.C().component(2));      //z-component of cell center
 
-
     // get the constants from the dictionary, the log profile inlet values
     const scalar UfreeStream_(readScalar(dict.lookup("UfreeStream")));
     const vector uDirection_(dict.lookup("uDirection"));
     const scalar inputWindHeight_Veg_(readScalar(dict.lookup("inputWindHeight_Veg")));
     const scalar z0_(readScalar(dict.lookup("z0")));
     //const scalar Rd_(readScalar(dict.lookup("Rd")));
-
 
     // now to finally do the calculations and value setting
     scalar ustar = UfreeStream_*0.41/Foam::log((inputWindHeight_Veg_)/z0_);
@@ -128,7 +130,6 @@ int main(int argc, char *argv[])
     // now write the output so the values calculated update
     //  in the file instead of just in the registry
     U.write();
-
 
     Info << "End\n" << endl;
     return 0;
