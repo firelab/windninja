@@ -25,12 +25,9 @@ License
 
 #include "logProfileVelocityInletFvPatchVectorField.H"
 #include "addToRunTimeSelectionTable.H"
-#include "volFields.H"
-#include "surfaceFields.H"
 
 // * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * * //
 
-//- calculate and set the relativeHeight_ values for each faceCell of the patch
 void Foam::logProfileVelocityInletFvPatchVectorField::setTerrainHeights()
 {
     // Access to face Centers
@@ -174,9 +171,7 @@ void Foam::logProfileVelocityInletFvPatchVectorField::setTerrainHeights()
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
-//- Construct from patch and internal field
-Foam::logProfileVelocityInletFvPatchVectorField::
-logProfileVelocityInletFvPatchVectorField
+Foam::logProfileVelocityInletFvPatchVectorField::logProfileVelocityInletFvPatchVectorField
 (
     const fvPatch& p,
     const DimensionedField<vector, volMesh>& iF
@@ -192,9 +187,7 @@ logProfileVelocityInletFvPatchVectorField
     relativeHeight_(0)
 {}
 
-//- Construct from patch, internal field and dictionary
-Foam::logProfileVelocityInletFvPatchVectorField::
-logProfileVelocityInletFvPatchVectorField
+Foam::logProfileVelocityInletFvPatchVectorField::logProfileVelocityInletFvPatchVectorField
 (
     const fvPatch& p,
     const DimensionedField<vector, volMesh>& iF,
@@ -215,10 +208,7 @@ logProfileVelocityInletFvPatchVectorField
     evaluate();
 }
 
-//- Construct by mapping given logProfileVelocityInletFvPatchVectorField
-//  onto a new patch
-Foam::logProfileVelocityInletFvPatchVectorField::
-logProfileVelocityInletFvPatchVectorField
+Foam::logProfileVelocityInletFvPatchVectorField::logProfileVelocityInletFvPatchVectorField
 (
     const logProfileVelocityInletFvPatchVectorField& ptf,
     const fvPatch& p,
@@ -236,29 +226,7 @@ logProfileVelocityInletFvPatchVectorField
     relativeHeight_(ptf.relativeHeight_)
 {}
 
-/*//- Copy constructor
-Foam::logProfileVelocityInletFvPatchVectorField::
-logProfileVelocityInletFvPatchVectorField
-(
-    const logProfileVelocityInletFvPatchVectorField& ptf
-)
-:
-    fixedValueFvPatchVectorField(ptf),
-    UfreeStream_(ptf.UfreeStream_),
-    uDirection_(ptf.uDirection_),
-    inputWindHeight_Veg_(ptf.inputWindHeight_Veg_),
-    z0_(ptf.z0_),
-    Rd_(ptf.Rd_),
-    firstCellHeight_(ptf.firstCellHeight_),
-    relativeHeight_(ptf.relativeHeight_)
-{}*/
-
-//- Construct and return a clone
-// done in the .H file
-
-//- Copy constructor setting internal field reference
-Foam::logProfileVelocityInletFvPatchVectorField::
-logProfileVelocityInletFvPatchVectorField
+Foam::logProfileVelocityInletFvPatchVectorField::logProfileVelocityInletFvPatchVectorField
 (
     const logProfileVelocityInletFvPatchVectorField& ptf,
     const DimensionedField<vector, volMesh>& iF
@@ -274,12 +242,8 @@ logProfileVelocityInletFvPatchVectorField
     relativeHeight_(ptf.relativeHeight_)
 {}
 
-//- Construct and return a clone setting internal field reference
-// done in the .H file
-
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
 
-//- Update the coefficients associated with the patch field
 void Foam::logProfileVelocityInletFvPatchVectorField::updateCoeffs()
 {
     if (updated())
@@ -307,7 +271,6 @@ void Foam::logProfileVelocityInletFvPatchVectorField::updateCoeffs()
     fixedValueFvPatchVectorField::updateCoeffs();
 }
 
-//- Write
 void Foam::logProfileVelocityInletFvPatchVectorField::write(Ostream& os) const
 {
     fvPatchVectorField::write(os);
@@ -319,7 +282,6 @@ void Foam::logProfileVelocityInletFvPatchVectorField::write(Ostream& os) const
     writeEntry(os, "firstCellHeight", firstCellHeight_);
     writeEntry(os, "value", *this);
 }
-
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 

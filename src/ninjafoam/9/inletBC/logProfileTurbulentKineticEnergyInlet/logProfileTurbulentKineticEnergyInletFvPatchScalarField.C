@@ -25,12 +25,9 @@ License
 
 #include "logProfileTurbulentKineticEnergyInletFvPatchScalarField.H"
 #include "addToRunTimeSelectionTable.H"
-#include "volFields.H"
-#include "surfaceFields.H"
 
 // * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * * //
 
-//- calculate and set the relativeHeight_ values for each faceCell of the patch
 void Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::setTerrainHeights()
 {
     // Access to face Centers
@@ -167,13 +164,12 @@ void Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::setTerrainHe
         relativeHeight_ = relativeHeight_ + z0_;
         //Info << "updated relativeHeight_ = " << relativeHeight_ << endl;
     }*/
+
 }
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
-//- Construct from patch and internal field
-Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::
-logProfileTurbulentKineticEnergyInletFvPatchScalarField
+Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::logProfileTurbulentKineticEnergyInletFvPatchScalarField
 (
     const fvPatch& p,
     const DimensionedField<scalar, volMesh>& iF
@@ -189,9 +185,7 @@ logProfileTurbulentKineticEnergyInletFvPatchScalarField
     relativeHeight_(0)
 {}
 
-//- Construct from patch, internal field and dictionary
-Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::
-logProfileTurbulentKineticEnergyInletFvPatchScalarField
+Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::logProfileTurbulentKineticEnergyInletFvPatchScalarField
 (
     const fvPatch& p,
     const DimensionedField<scalar, volMesh>& iF,
@@ -212,10 +206,7 @@ logProfileTurbulentKineticEnergyInletFvPatchScalarField
     evaluate();
 }
 
-//- Construct by mapping given logProfileTurbulentKineticEnergyInletFvPatchScalarField
-//  onto a new patch
-Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::
-logProfileTurbulentKineticEnergyInletFvPatchScalarField
+Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::logProfileTurbulentKineticEnergyInletFvPatchScalarField
 (
     const logProfileTurbulentKineticEnergyInletFvPatchScalarField& ptf,
     const fvPatch& p,
@@ -233,29 +224,7 @@ logProfileTurbulentKineticEnergyInletFvPatchScalarField
     relativeHeight_(ptf.relativeHeight_)
 {}
 
-/*//- Copy constructor
-Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::
-logProfileTurbulentKineticEnergyInletFvPatchScalarField
-(
-    const logProfileTurbulentKineticEnergyInletFvPatchScalarField& ptf
-)
-:
-    fixedValueFvPatchScalarField(ptf),
-    UfreeStream_(ptf.UfreeStream_),
-    uDirection_(ptf.uDirection_),
-    inputWindHeight_Veg_(ptf.inputWindHeight_Veg_),
-    z0_(ptf.z0_),
-    Rd_(ptf.Rd_),
-    firstCellHeight_(ptf.firstCellHeight_),
-    relativeHeight_(ptf.relativeHeight_)
-{}*/
-
-//- Construct and return a clone
-// done in the .H file
-
-//- Copy constructor setting internal field reference
-Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::
-logProfileTurbulentKineticEnergyInletFvPatchScalarField
+Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::logProfileTurbulentKineticEnergyInletFvPatchScalarField
 (
     const logProfileTurbulentKineticEnergyInletFvPatchScalarField& ptf,
     const DimensionedField<scalar, volMesh>& iF
@@ -271,12 +240,8 @@ logProfileTurbulentKineticEnergyInletFvPatchScalarField
     relativeHeight_(ptf.relativeHeight_)
 {}
 
-//- Construct and return a clone setting internal field reference
-// done in the .H file
-
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
 
-//- Update the coefficients associated with the patch field
 void Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::updateCoeffs()
 {
     if (updated())
@@ -309,7 +274,6 @@ void Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::updateCoeffs
     fixedValueFvPatchScalarField::updateCoeffs();
 }
 
-//- Write
 void Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::write(Ostream& os) const
 {
     fvPatchScalarField::write(os);
@@ -321,7 +285,6 @@ void Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::write(Ostrea
     writeEntry(os, "firstCellHeight", firstCellHeight_);
     writeEntry(os, "value", *this);
 }
-
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 

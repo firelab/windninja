@@ -100,7 +100,6 @@ SourceFiles
 #ifndef logProfileVelocityInletFvPatchVectorField_H
 #define logProfileVelocityInletFvPatchVectorField_H
 
-#include "fvPatchFields.H"
 #include "fixedValueFvPatchFields.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -149,7 +148,6 @@ public:
     //- Runtime type information
     TypeName("logProfileVelocityInlet");
 
-
     // Constructors
 
         //- Construct from patch and internal field
@@ -167,7 +165,8 @@ public:
             const dictionary&
         );
 
-        //- Construct by mapping given logProfileVelocityInletFvPatchVectorField
+        //- Construct by mapping given
+        //  logProfileVelocityInletFvPatchVectorField
         //  onto a new patch
         logProfileVelocityInletFvPatchVectorField
         (
@@ -177,20 +176,11 @@ public:
             const fvPatchFieldMapper&
         );
 
-        /*//- Copy constructor
+        //- Disallow copy without setting internal field reference
         logProfileVelocityInletFvPatchVectorField
         (
             const logProfileVelocityInletFvPatchVectorField&
-        );
-
-        //- Construct and return a clone
-        virtual tmp<fvPatchVectorField> clone() const
-        {
-            return tmp<fvPatchVectorField>
-            (
-                new logProfileVelocityInletFvPatchVectorField(*this)
-            );
-        }*/
+        ) = delete;
 
         //- Copy constructor setting internal field reference
         logProfileVelocityInletFvPatchVectorField
@@ -211,7 +201,6 @@ public:
             );
         }
 
-
     // Member Functions
 
         // Attributes
@@ -226,7 +215,6 @@ public:
             //{
             //    return true;
             //}
-
 
         // Access
 
@@ -307,13 +295,11 @@ public:
                 return relativeHeight_;
             }
 
-
         //- Update the coefficients associated with the patch field
         virtual void updateCoeffs();
 
         //- Write
         virtual void write(Ostream&) const;
-
 };
 
 

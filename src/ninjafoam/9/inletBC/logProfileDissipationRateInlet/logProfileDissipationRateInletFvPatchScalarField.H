@@ -103,7 +103,6 @@ SourceFiles
 #ifndef logProfileDissipationRateInletFvPatchScalarField_H
 #define logProfileDissipationRateInletFvPatchScalarField_H
 
-#include "fvPatchFields.H"
 #include "fixedValueFvPatchFields.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -152,7 +151,6 @@ public:
     //- Runtime type information
     TypeName("logProfileDissipationRateInlet");
 
-
     // Constructors
 
         //- Construct from patch and internal field
@@ -170,7 +168,8 @@ public:
             const dictionary&
         );
 
-        //- Construct by mapping given logProfileDissipationRateInletFvPatchScalarField
+        //- Construct by mapping given
+        //  logProfileDissipationRateInletFvPatchScalarField
         //  onto a new patch
         logProfileDissipationRateInletFvPatchScalarField
         (
@@ -180,20 +179,11 @@ public:
             const fvPatchFieldMapper&
         );
 
-        /*//- Copy constructor
+        //- Disallow copy without setting internal field reference
         logProfileDissipationRateInletFvPatchScalarField
         (
             const logProfileDissipationRateInletFvPatchScalarField&
-        );
-
-        //- Construct and return a clone
-        virtual tmp<fvPatchScalarField> clone() const
-        {
-            return tmp<fvPatchScalarField>
-            (
-                new logProfileDissipationRateInletFvPatchScalarField(*this)
-            );
-        }*/
+        ) = delete;
 
         //- Copy constructor setting internal field reference
         logProfileDissipationRateInletFvPatchScalarField
@@ -214,7 +204,6 @@ public:
             );
         }
 
-
     // Member Functions
 
         // Attributes
@@ -224,7 +213,6 @@ public:
             {
                 return true;
             }
-
 
         // Access
 
@@ -305,13 +293,11 @@ public:
                 return relativeHeight_;
             }
 
-
         //- Update the coefficients associated with the patch field
         virtual void updateCoeffs();
 
         //- Write
         virtual void write(Ostream&) const;
-
 };
 
 

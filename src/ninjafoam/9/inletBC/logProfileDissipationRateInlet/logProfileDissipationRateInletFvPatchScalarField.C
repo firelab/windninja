@@ -25,12 +25,9 @@ License
 
 #include "logProfileDissipationRateInletFvPatchScalarField.H"
 #include "addToRunTimeSelectionTable.H"
-#include "volFields.H"
-#include "surfaceFields.H"
 
 // * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * * //
 
-//- calculate and set the relativeHeight_ values for each faceCell of the patch
 void Foam::logProfileDissipationRateInletFvPatchScalarField::setTerrainHeights()
 {
     // Access to face Centers
@@ -172,9 +169,7 @@ void Foam::logProfileDissipationRateInletFvPatchScalarField::setTerrainHeights()
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
-//- Construct from patch and internal field
-Foam::logProfileDissipationRateInletFvPatchScalarField::
-logProfileDissipationRateInletFvPatchScalarField
+Foam::logProfileDissipationRateInletFvPatchScalarField::logProfileDissipationRateInletFvPatchScalarField
 (
     const fvPatch& p,
     const DimensionedField<scalar, volMesh>& iF
@@ -190,9 +185,7 @@ logProfileDissipationRateInletFvPatchScalarField
     relativeHeight_(0)
 {}
 
-//- Construct from patch, internal field and dictionary
-Foam::logProfileDissipationRateInletFvPatchScalarField::
-logProfileDissipationRateInletFvPatchScalarField
+Foam::logProfileDissipationRateInletFvPatchScalarField::logProfileDissipationRateInletFvPatchScalarField
 (
     const fvPatch& p,
     const DimensionedField<scalar, volMesh>& iF,
@@ -213,10 +206,7 @@ logProfileDissipationRateInletFvPatchScalarField
     evaluate();
 }
 
-//- Construct by mapping given logProfileDissipationRateInletFvPatchScalarField
-//  onto a new patch
-Foam::logProfileDissipationRateInletFvPatchScalarField::
-logProfileDissipationRateInletFvPatchScalarField
+Foam::logProfileDissipationRateInletFvPatchScalarField::logProfileDissipationRateInletFvPatchScalarField
 (
     const logProfileDissipationRateInletFvPatchScalarField& ptf,
     const fvPatch& p,
@@ -234,29 +224,7 @@ logProfileDissipationRateInletFvPatchScalarField
     relativeHeight_(ptf.relativeHeight_)
 {}
 
-/*//- Copy constructor
-Foam::logProfileDissipationRateInletFvPatchScalarField::
-logProfileDissipationRateInletFvPatchScalarField
-(
-    const logProfileDissipationRateInletFvPatchScalarField& ptf
-)
-:
-    fixedValueFvPatchScalarField(ptf),
-    UfreeStream_(ptf.UfreeStream_),
-    uDirection_(ptf.uDirection_),
-    inputWindHeight_Veg_(ptf.inputWindHeight_Veg_),
-    z0_(ptf.z0_),
-    Rd_(ptf.Rd_),
-    firstCellHeight_(ptf.firstCellHeight_),
-    relativeHeight_(ptf.relativeHeight_)
-{}*/
-
-//- Construct and return a clone
-// done in the .H file
-
-//- Copy constructor setting internal field reference
-Foam::logProfileDissipationRateInletFvPatchScalarField::
-logProfileDissipationRateInletFvPatchScalarField
+Foam::logProfileDissipationRateInletFvPatchScalarField::logProfileDissipationRateInletFvPatchScalarField
 (
     const logProfileDissipationRateInletFvPatchScalarField& ptf,
     const DimensionedField<scalar, volMesh>& iF
@@ -272,12 +240,8 @@ logProfileDissipationRateInletFvPatchScalarField
     relativeHeight_(ptf.relativeHeight_)
 {}
 
-//- Construct and return a clone setting internal field reference
-// done in the .H file
-
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
 
-//- Update the coefficients associated with the patch field
 void Foam::logProfileDissipationRateInletFvPatchScalarField::updateCoeffs()
 {
     if (updated())
@@ -304,7 +268,6 @@ void Foam::logProfileDissipationRateInletFvPatchScalarField::updateCoeffs()
     fixedValueFvPatchScalarField::updateCoeffs();
 }
 
-//- Write
 void Foam::logProfileDissipationRateInletFvPatchScalarField::write(Ostream& os) const
 {
     fvPatchScalarField::write(os);
@@ -316,7 +279,6 @@ void Foam::logProfileDissipationRateInletFvPatchScalarField::write(Ostream& os) 
     writeEntry(os, "firstCellHeight", firstCellHeight_);
     writeEntry(os, "value", *this);
 }
-
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 

@@ -101,7 +101,6 @@ SourceFiles
 #ifndef logProfileTurbulentKineticEnergyInletFvPatchScalarField_H
 #define logProfileTurbulentKineticEnergyInletFvPatchScalarField_H
 
-#include "fvPatchFields.H"
 #include "fixedValueFvPatchFields.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -150,7 +149,6 @@ public:
     //- Runtime type information
     TypeName("logProfileTurbulentKineticEnergyInlet");
 
-
     // Constructors
 
         //- Construct from patch and internal field
@@ -168,7 +166,8 @@ public:
             const dictionary&
         );
 
-        //- Construct by mapping given logProfileTurbulentKineticEnergyInletFvPatchScalarField
+        //- Construct by mapping given
+        //  logProfileTurbulentKineticEnergyInletFvPatchScalarField
         //  onto a new patch
         logProfileTurbulentKineticEnergyInletFvPatchScalarField
         (
@@ -178,20 +177,11 @@ public:
             const fvPatchFieldMapper&
         );
 
-        /*//- Copy constructor
+        //- Disallow copy without setting internal field reference
         logProfileTurbulentKineticEnergyInletFvPatchScalarField
         (
             const logProfileTurbulentKineticEnergyInletFvPatchScalarField&
-        );
-
-        //- Construct and return a clone
-        virtual tmp<fvPatchScalarField> clone() const
-        {
-            return tmp<fvPatchScalarField>
-            (
-                new logProfileTurbulentKineticEnergyInletFvPatchScalarField(*this)
-            );
-        }*/
+        ) = delete;
 
         //- Copy constructor setting internal field reference
         logProfileTurbulentKineticEnergyInletFvPatchScalarField
@@ -212,7 +202,6 @@ public:
             );
         }
 
-
     // Member Functions
 
         // Attributes
@@ -222,7 +211,6 @@ public:
             {
                 return true;
             }
-
 
         // Access
 
@@ -303,13 +291,11 @@ public:
                 return relativeHeight_;
             }
 
-
         //- Update the coefficients associated with the patch field
         virtual void updateCoeffs();
 
         //- Write
         virtual void write(Ostream&) const;
-
 };
 
 
