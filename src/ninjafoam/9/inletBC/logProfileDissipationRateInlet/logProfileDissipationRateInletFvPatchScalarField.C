@@ -123,48 +123,6 @@ void Foam::logProfileDissipationRateInletFvPatchScalarField::setTerrainHeights()
         //Info << "relativeHeight_[pointI] = " << Dist[pointI] << endl;
 
     }
-
-
-    /////--- method Loren used for porous media simulations on flat terrain at zero altitude
-    /////--- the zero altitude resulted in a firstCellHeight smaller than z0, so log(z/z0) went negative
-    /////--- seems the above algorythm is to find which cells are in a given non-straight column,
-    /////--- the Dist before correction is an estimated lowest cell center value, so the algorythm seems to
-    /////--- be cutting out the altitude in z and replacing it with firstCellHeight_/2 (the estimate tends to be above z0)
-    /*// assign the relative heights to the cell centers of the boundary patch rather than
-    //  using the complex WindNinja algorythm. That algorythm is meant for when the dx between
-    //  cells varies because of the stretching and refinement done for a WindNinja terrain
-    //  mesh. Will have to use a different method when the mesh is no longer a uniform mesh.
-    // Access to face Centers, the cell centers of the faces that make up the boundary patch
-    const pointField& faceCenters = patch().Cf();
-    relativeHeight_.setSize(faceCenters.size());
-    forAll(faceCenters, pointI)
-    {
-        point currentPt = faceCenters[pointI];
-        relativeHeight_[pointI] = currentPt.z();
-        //Info << "relativeHeight_[pointI] = " << relativeHeight_[pointI] << endl;
-    }
-
-    // find if any cell has a relativeHeight_ less than z0, found out if
-    // all relativeHeights need corrected by z0
-    bool foundLowRelativeHeight = false;
-    forAll(faceCenters, pointI)
-    {
-        if( relativeHeight_[pointI] < z0_ )
-        {
-            foundLowRelativeHeight = true;
-            break;
-        }
-    }
-
-    // if any relativeHeight is less than z0, log(relativeHeight_/z0) is negative for quite a few cells
-    // correct this problem by adding z0 to all relativeHeights
-    if( foundLowRelativeHeight == true )
-    {
-        Info << "In logProfileDissipationRateInlet::setTerrainHeights(). Found relativeHeights below z0, correcting by adding z0 to all relativeHeights" << endl;
-        relativeHeight_ = relativeHeight_ + z0_;
-        //Info << "updated relativeHeight_ = " << relativeHeight_ << endl;
-    }*/
-
 }
 
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
