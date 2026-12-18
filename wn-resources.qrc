@@ -72,9 +72,17 @@
         <file alias="map/leaflet/images/marker-shadow.png">src/gui/map/leaflet/images/marker-shadow.png</file>
 
         <file alias="map.html">src/gui/map/map.html</file>
+        <file alias="map/preview.html">src/gui/map/preview.html</file>
+        <file alias="map/js/windPreview.js">src/gui/map/js/windPreview.js</file>
+        <file alias="map/js/windFlow.js">src/gui/map/js/windFlow.js</file>
+        <file alias="map/js/windField.js">src/gui/map/js/windField.js</file>
+        <file alias="map/maplibre/maplibre-gl.js">src/gui/map/maplibre/maplibre-gl.js</file>
+        <file alias="map/maplibre/maplibre-gl.css">src/gui/map/maplibre/maplibre-gl.css</file>
+        <file alias="map/maplibre/LICENSE.txt">src/gui/map/maplibre/LICENSE.txt</file>
 
         <file alias="/map/css/map.css">src/gui/map/css/map.css</file>
 
+        <file alias="/map/js/basemaps.js">src/gui/map/js/basemaps.js</file>
         <file alias="/map/js/mapInitialization.js">src/gui/map/js/mapInitialization.js</file>
         <file alias="/map/js/mapControls.js">src/gui/map/js/mapControls.js</file>
     </qresource>

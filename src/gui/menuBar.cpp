@@ -28,6 +28,7 @@
  *****************************************************************************/
 
 #include "menuBar.h"
+#include <QWebEngineSettings>
 
 MenuBar::MenuBar(Ui::MainWindow* ui, QWebEngineView *webEngineView, QObject* parent)
      : QObject(parent),
@@ -51,6 +52,17 @@ MenuBar::MenuBar(Ui::MainWindow* ui, QWebEngineView *webEngineView, QObject* par
     connect(ui->writeConsoleOutputAction, &QAction::triggered, this, &MenuBar::writeConsoleOutputActionTriggered);
 
     // QMenu toolsMenu "Tools" actions
+    ui->toolsMenu->addAction(tr("Wind vector preview (MapLibre)…"), this, [this] {
+        // Keep the experimental viewer independent of the simulation map and its WebChannel.
+        auto *preview = new QWebEngineView(this->webEngineView->window());
+        preview->setWindowFlag(Qt::Window);
+        preview->setAttribute(Qt::WA_DeleteOnClose);
+        preview->setWindowTitle(tr("WindNinja — Wind vector preview"));
+        preview->resize(1100, 760);
+        preview->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
+        preview->setUrl(QUrl("qrc:///map/preview.html"));
+        preview->show();
+    });
     //connect(ui->resampleDataAction, &QAction::triggered, this, &MenuBar::resampleDataActionTriggered);
     connect(ui->writeBlankStationFileAction, &QAction::triggered, this, &MenuBar::writeBlankStationFileActionTriggered);
     connect(ui->setConfigurationOptionAction, &QAction::triggered, this, &MenuBar::setConfigurationOptionActionTriggered);

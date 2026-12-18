@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wind vector preview</title>
+<link rel="stylesheet" href="maplibre/maplibre-gl.css">
+<style>
+    body { margin: 0; font: 14px system-ui, sans-serif; color: #1c3744; display: flex;
+           flex-direction: column; height: 100vh; }
+    header, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+                     padding: 10px 16px; background: #f7fafb; }
+    label { display: flex; align-items: center; gap: 6px; }
+    button, select { font: inherit; padding: 5px 10px; }
+    main { flex: 1; min-height: 0; position: relative; }
+    #map { height: 100%; }
+    #flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    [hidden] { display: none; }
+    #legend { position: absolute; left: 12px; bottom: 28px; z-index: 1; max-width: 30%;
+              max-height: 55%; box-shadow: 0 1px 6px #0003; }
+    #message { flex: 1; }
+    #message.error { color: #a52320; }
+    footer { font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+    <button id="open" disabled>Open .fgbz…</button>
+    <input type="file" id="file" accept=".fgbz" hidden>
+    <button id="fit" disabled>Fit field</button>
+    <label>Arrow spacing
+        <select id="spacing">
+            <option value="0">Hide arrows</option>
+            <option value="4">Every fourth cell</option>
+            <option value="2">Every other cell</option>
+            <option value="1" selected>All cells</option>
+        </select>
+    </label>
+    <label>Basemap
+        <select id="basemap" disabled>
+            <option value="streets">Streets</option>
+            <option value="satellite">Satellite</option>
+            <option value="topographic">Topographic</option>
+            <option value="usgs">USGS Topographic</option>
+            <option value="forest">Forest Service Topographic</option>
+            <option value="none">None (offline)</option>
+        </select>
+    </label>
+    <label><input id="terrain" type="checkbox" disabled>3D terrain</label>
+    <label id="relief" hidden>Relief
+        <input id="scale" type="range" min="0.5" max="3" step="0.1" value="1">
+        <output id="factor" for="scale">1.0×</output>
+    </label>
+    <label><input id="particles" type="checkbox" disabled>Particle flow</label>
+</header>
+<main>
+    <div id="map"></div>
+    <canvas id="flow" hidden></canvas>
+    <img hidden id="legend" alt="WindNinja speed legend">
+</main>
+<footer>
+    <span role="status" id="message">Starting MapLibre…</span>
+    <span id="flowStatus"></span>
+    <span id="terrainError" role="status"></span>
+    <span id="tileError" role="status"></span>
+    <span id="counts"></span>
+</footer>
+<script src="maplibre/maplibre-gl.js"></script>
+<script src="leaflet/jszip/jszip.min.js"></script>
+<script src="leaflet/flatGeoBuf/flatgeobuf-geojson.min.js"></script>
+<script src="js/windField.js"></script>
+<script src="js/windFlow.js"></script>
+<script src="js/basemaps.js"></script>
+<script src="js/windPreview.js"></script>
+</body>
+</html>
