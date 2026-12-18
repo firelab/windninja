@@ -204,14 +204,6 @@ public:
 
     // Member Functions
 
-        // Attributes
-
-            //- Return true: this patch field is altered by assignment
-            virtual bool assignable() const
-            {
-                return true;
-            }
-
         // Access
 
             //- Return the UfreeStream value
