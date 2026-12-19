@@ -163,20 +163,12 @@ void MainWindow::updateProgressMessage(const QString message)
 
 void MainWindow::updateProgressValue(int run, int progress)
 {
-    // update the stored progress value for the current run
-    if( runProgress[run] > progress )
-    {
-        // if the stored progress is bigger than what we are seeing in the currently emitted progress
-        // ignore it. This happens for pointInitialization, when the match points is iterating,
-        // sometimes its next solution is worse and then it would make the progress bar go backwards
-        // by ignoring it, the progress bar just stays where it is
-        runProgress[run] = runProgress[run];
-    }
-    else
-    {
-        // otherwise, store the progress for the current run
-        runProgress[run] = progress;
-    }
+    // Queued solver notifications may arrive after finishedSolve clears the batch.
+    if (run < 0 || static_cast<size_t>(run) >= runProgress.size())
+        return;
+    if (progress < runProgress[run])
+        return;
+    runProgress[run] = progress;
 
     // update the total progress value
     // calculate the total progress from scratch each time, summing up the progress from each run
@@ -324,6 +316,8 @@ void MainWindow::connectSignals()
     connect(ui->outputDirectoryOpenButton, &QPushButton::clicked, this, &MainWindow::outputDirectoryOpenButtonClicked);
     connect(ui->treeWidget, &QTreeWidget::itemSelectionChanged, this, &MainWindow::treeWidgetItemSelectionChanged);
 
+    connect(ui->timeZoneComboBox, &QComboBox::currentTextChanged, mapBridge, &MapBridge::setTimeZone);
+    mapBridge->setTimeZone(ui->timeZoneComboBox->currentText());
     connect(mapBridge, &MapBridge::boundingBoxReceived, surfaceInput, &SurfaceInput::boundingBoxReceived);
     connect(surfaceInput, &SurfaceInput::updateTreeView, pointInitializationInput, &PointInitializationInput::updateTreeView);
     connect(surfaceInput, &SurfaceInput::updateTreeView, weatherModelInput, &WeatherModelInput::updateTreeView);

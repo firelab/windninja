@@ -17,6 +17,19 @@ function legendClasses(metadata) {
     return rows;
 }
 
+// Both archives use the simulation output units. Use the same inclusive
+// upper bounds as OutputWriter::_getStyleFromSpeed, including its overflow color.
+function applyWindScale(features, rows) {
+    const highest = rows[rows.length - 1];
+    let aboveScale = false;
+    for (const {properties} of features) {
+        const band = rows.find(row => properties.speed <= row.high);
+        if (!band) aboveScale = true;
+        properties.color = (band || highest).color;
+    }
+    return aboveScale;
+}
+
 function speedUnit(unit) {
     switch (unit) {
         case 'mps': case 'm/s': return 'm/s';

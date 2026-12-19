@@ -74,40 +74,110 @@ function readRunArchive(url) {
     });
 }
 
-function updateRunControls(loading) {
-    const selector = element('run');
-    const index = selector.selectedIndex;
-    selector.disabled = loading;
-    // Qt supplies the newest run first. Previous moves toward lower run numbers.
-    element('previousRun').disabled = loading || index < 0 || index === selector.length - 1;
-    element('nextRun').disabled = loading || index <= 0;
-    selector.title = index < 0 ? '' : selector.options[index].text;
+// Keep the chooser inside the map page. A single-line HTML select opens a
+// separate Qt WebEngine popup on WSL, even before a timestep is chosen.
+function createRunPicker(load) {
+    const bar = element('runBar');
+    const button = element('run');
+    const list = element('runList');
+    const previous = element('previousRun');
+    const next = element('nextRun');
+    let runs = [];
+    let index = -1;
+
+    function close() {
+        list.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+    }
+
+    function update(loading) {
+        // The solver supplies the newest timestep first.
+        previous.disabled = loading || index < 0 || index === runs.length - 1;
+        next.disabled = loading || index <= 0;
+        button.disabled = loading;
+        const label = list.children[index]?.textContent || 'Select a timestep';
+        element('runName').textContent = label;
+        button.title = label;
+        button.setAttribute('aria-label', 'Simulation run · ' + label);
+    }
+
+    function select(i) {
+        if (i < 0 || i >= runs.length) return;
+        close();
+        list.children[index]?.removeAttribute('aria-current');
+        index = i;
+        list.children[index].setAttribute('aria-current', 'true');
+        update(true);
+        load(runs[index]);
+    }
+
+    function reset() {
+        close();
+        list.children[index]?.removeAttribute('aria-current');
+        index = -1;
+        update(false);
+    }
+
+    button.onclick = () => {
+        if (!list.hidden) return close();
+        list.hidden = false;
+        button.setAttribute('aria-expanded', 'true');
+        list.children[Math.max(index, 0)]?.focus();
+    };
+    previous.onclick = () => select(index + 1);
+    next.onclick = () => select(index - 1);
+    list.onkeydown = event => {
+        const active = event.target;
+        const target = {
+            ArrowUp: active.previousElementSibling,
+            ArrowDown: active.nextElementSibling,
+            Home: list.firstElementChild,
+            End: list.lastElementChild,
+            Escape: button
+        }[event.key];
+        if (!target) return;
+        event.preventDefault();
+        if (target === button) close();
+        target.focus();
+    };
+    document.addEventListener('pointerdown', event => {
+        if (!bar.contains(event.target)) close();
+    });
+    bar.addEventListener('focusout', event => {
+        if (!bar.contains(event.relatedTarget)) close();
+    });
+
+    function replace(batch) {
+        reset();
+        runs = batch;
+        bar.hidden = runs.length < 2;
+        list.replaceChildren();
+        runs.forEach((run, i) => {
+            const option = document.createElement('button');
+            option.textContent = run.label;
+            option.onclick = () => select(i);
+            list.appendChild(option);
+        });
+        if (runs.length) select(0);
+    }
+
+    function relabel(labels) {
+        if (labels.length !== runs.length) return;
+        labels.forEach((label, i) => { list.children[i].textContent = label; });
+        update(button.disabled);
+    }
+
+    return {replace, reset, relabel, finish: () => update(false)};
 }
 
-function connectMap(load, clearWind, map) {
+function connectMap(picker, clearWind, map) {
     if (!window.qt?.webChannelTransport) return;
     new QWebChannel(qt.webChannelTransport, channel => {
         const bridge = channel.objects.bridge;
-        const selector = element('run');
-        function step(delta) {
-            selector.selectedIndex += delta;
-            selector.onchange();
-        }
-        element('previousRun').onclick = () => step(1);
-        element('nextRun').onclick = () => step(-1);
+        bridge.runLabelsChanged.connect(picker.relabel);
         bridge.runsAvailable.connect(runs => {
-            selector.replaceChildren();
-            element('runBar').hidden = runs.length < 2;
-            if (!runs.length) {
-                clearWind();
-                return;
-            }
-            runs.forEach((run, index) => {
-                selector.add(new Option((runs.length - index) + ' · ' + run.name, index));
-            });
-            selector.onchange = () => load(runs[selector.selectedIndex]);
-            selector.selectedIndex = 0;
-            selector.onchange();
+            picker.replace(runs);
+            if (!runs.length) clearWind();
         });
         setupMapInputs(map, bridge);
         bridge.ready();
@@ -192,7 +262,7 @@ function expandLayers(expanded) {
 function mapPadding(margin) {
     const width = element('layers').offsetWidth;
     const reserve = !element('layerBody').hidden && element('map').clientWidth > width + 260;
-    const bottom = element('runBar').hidden ? margin : 80;
+    const bottom = element('runBar').hidden ? margin : element('runBar').offsetHeight + 42;
     return {top: margin, bottom, left: margin, right: margin + (reserve ? width : 0)};
 }
 
@@ -206,10 +276,10 @@ function setupModelWinds(map, popup) {
     map.addSource('model-wind', {type: 'geojson', tolerance: 0, data: empty});
     map.addLayer({id: 'model-arrows', type: 'line', source: 'model-wind',
         layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'},
-        paint: {'line-color': '#8535bd', 'line-width': 2.5}});
+        paint: {'line-color': ['get', 'color'], 'line-width': 2.5}});
     map.on('click', 'model-arrows', event => {
         const p = event.features[0].properties;
-        popup.setLngLat(event.lngLat).setText('Weather model · ' + p.speed + ' ' + current.units +
+        popup.setLngLat(event.lngLat).setText('Weather model · ' + p.speed.toFixed(1) + ' ' + current.units +
             ' · ' + (p.calm ? 'Calm' : p.dir + '° from')).addTo(map);
     });
 
@@ -220,12 +290,14 @@ function setupModelWinds(map, popup) {
             status.textContent = '';
             return;
         }
-        status.textContent = current.loaded ? 'Purple arrows · initialization' : 'Loading model winds…';
+        status.textContent = current.loaded ? current.note : 'Loading model winds…';
         if (current.loaded || current.loading) return;
         const run = current;
         run.loading = true;
         readRunArchive(run.url).then(data => readWindFile(data, false)).then(({field}) => {
             if (run !== current) return;
+            const aboveScale = applyWindScale(field.features, run.rows);
+            run.note = aboveScale ? 'Speeds above the legend maximum use the highest color.' : '';
             map.getSource('model-wind').setData({type: 'FeatureCollection', features: field.features});
             run.loaded = true;
             update();
@@ -243,11 +315,13 @@ function setupModelWinds(map, popup) {
         popup.remove();
         update();
     };
-    return file => {
-        current = {url: file?.modelUrl, units: file?.units};
-        toggle.disabled = !current.url;
-        toggle.parentElement.title = current.url ? '' : 'Requires weather model output for this run';
-        if (!current.url) toggle.checked = false;
+    return (file, legend) => {
+        const rows = legend?.recorded ? null : legend?.rows;
+        current = {url: file?.modelUrl, units: legend?.unit || speedUnit(file?.units), rows};
+        toggle.disabled = !current.url || !rows?.length;
+        toggle.parentElement.title = !current.url ? 'Requires weather model output for this run' :
+            toggle.disabled ? 'Wind speed class thresholds unavailable for this run' : '';
+        if (toggle.disabled) toggle.checked = false;
         map.getSource('model-wind').setData(empty);
         update();
     };
@@ -294,6 +368,7 @@ function startMap() {
     showLegend.onchange = () => {
         legend.hidden = !showLegend.checked || showLegend.disabled;
     };
+    const picker = createRunPicker(load);
     let loadRevision = 0;
 
     function updateFlow() {
@@ -309,8 +384,7 @@ function startMap() {
         field = filename = undefined;
         popup.remove();
         map.getSource('wind').setData({type: 'FeatureCollection', features: []});
-        element('run').selectedIndex = -1;
-        updateRunControls(false);
+        picker.reset();
         element('particles').checked = false;
         element('particles').disabled = true;
         map.fire('windbounds', {bounds: null});
@@ -327,7 +401,6 @@ function startMap() {
     async function load(file) {
         if (!file) return;
         const revision = ++loadRevision;
-        updateRunControls(true);
         statusText('Reading ' + file.name + '…');
         try {
             const archive = await readRunArchive(file.url);
@@ -343,19 +416,19 @@ function startMap() {
             element('counts').textContent = next.field.count.toLocaleString() + ' cells';
             vectors.disabled = element('clearWind').disabled = false;
             updateVectors();
-            setModel(file);
+            setModel(file, next.legend);
             showLegend.disabled = !displayLegend(next.legend, units);
             showLegend.onchange();
             map.fire('windbounds', {bounds: field.bounds});
             statusText(filename + ' · Click a symbol to inspect exported values');
         } catch (error) {
             if (revision !== loadRevision) return;
-            element('run').selectedIndex = -1;
+            picker.reset();
             statusText('Cannot load ' + file.name + '. ' + error.message +
                 (filename ? ' Still showing ' + filename : ''), true);
         } finally {
             if (revision === loadRevision) {
-                updateRunControls(false);
+                picker.finish();
             }
         }
     }
@@ -409,7 +482,7 @@ function startMap() {
             const {properties} = event.features[0];
             const direction = properties.calm ? 'Calm' : properties.dir + '° from';
             popup.setLngLat(event.lngLat)
-                .setText('Speed ' + properties.speed + ' ' + (units || 'output units') + ' · ' + direction)
+                .setText('Speed ' + properties.speed.toFixed(1) + ' ' + (units || 'output units') + ' · ' + direction)
                 .addTo(map);
         });
         setModel = setupModelWinds(map, popup);
@@ -422,7 +495,7 @@ function startMap() {
         element('clearWind').onclick = clearWind;
         setupBasemaps(map);
         statusText('');
-        connectMap(load, clearWind, map);
+        connectMap(picker, clearWind, map);
     });
 }
 

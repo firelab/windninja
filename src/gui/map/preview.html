@@ -38,19 +38,30 @@
     .slider { color: #48616f; font-size: 12px; }
     .actions { display: flex; gap: 5px; flex-wrap: wrap; }
     .actions button { padding: 5px 7px; flex: 1; white-space: nowrap; }
-    #modelStatus { color: #6941a0; font-size: 12px; }
+    #modelStatus { color: #48616f; font-size: 12px; }
     #basemap { width: 100%; }
     #extents button { display: grid; place-items: center; color: #253c45; }
     #extents button:disabled { opacity: 0.38; }
     #runBar { position: absolute; bottom: 32px; left: 50%; transform: translateX(-50%);
-              z-index: 1; display: flex; gap: 4px; align-items: center; background: white;
+              z-index: 3; display: flex; gap: 4px; align-items: center; background: white;
               border-radius: 6px; box-shadow: 0 2px 10px #14384438; padding: 4px;
-              width: min(390px, calc(100% - 32px)); }
+              width: min(444px, calc(100% - 32px)); }
     #runBar[hidden] { display: none; }
-    #runBar button { padding: 4px; display: grid; place-items: center; width: 30px; height: 30px; }
-    #run { flex: 1; min-width: 0; height: 30px; font-size: 13px; }
-    #runBar:not([hidden]) ~ #legend { bottom: 80px; max-height: calc(50% - 40px); }
-    #runBar:not([hidden]) ~ #layers { max-height: calc(100% - 90px); }
+    #runBar > button { padding: 4px; display: grid; place-items: center; width: 30px; height: 30px; }
+    #runBar > #run { display: flex; flex: 1; min-width: 0; height: auto; min-height: 30px; padding: 4px 8px; gap: 6px; font-size: 13px; }
+    #runName { flex: 1; white-space: pre-line; overflow-wrap: anywhere; text-align: left; line-height: 1.4; }
+    #runName::first-line { font-weight: 600; }
+    #run::after { content: '▴'; }
+    #run[aria-expanded="true"]::after { content: '▾'; }
+    #runList { position: absolute; bottom: calc(100% + 5px); left: 0; right: 0;
+               max-height: min(45vh, 300px); overflow: auto; overscroll-behavior: contain;
+               background: white; padding: 4px; border-radius: 6px; box-shadow: 0 2px 12px #14384438; }
+    #runList button { display: block; width: 100%; border: none; text-align: left;
+                      font-size: 13px; padding: 8px; white-space: pre-line; overflow-wrap: anywhere; }
+    #runList button[aria-current="true"] { background: #dceff1; font-weight: 600; }
+    #runList button:focus { outline: 2px solid #126678; outline-offset: -2px; }
+    #runBar:not([hidden]) ~ #legend { bottom: 108px; max-height: calc(50% - 40px); }
+    #runBar:not([hidden]) ~ #layers { max-height: calc(100% - 118px); }
     #drawHint { z-index: 3; position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
                 background: #123a57; color: white; padding: 6px 10px; pointer-events: none; }
     .domain-handle { width: 13px; height: 13px; border: 2px solid #0075bb;
@@ -82,7 +93,10 @@
         <button id="previousRun" title="Previous run" aria-label="Previous run" disabled>
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M12 2 3 8l9 6z"/></svg>
         </button>
-        <select id="run" aria-label="Simulation run"></select>
+        <button id="run" aria-controls="runList" aria-expanded="false" aria-label="Select simulation run">
+            <span id="runName"></span>
+        </button>
+        <div id="runList" role="group" aria-label="Simulation timesteps" hidden></div>
         <button id="nextRun" title="Next run" aria-label="Next run" disabled>
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2l9 6-9 6z"/></svg>
         </button>

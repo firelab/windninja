@@ -33,6 +33,7 @@
 #include <QObject>
 #include <QVariantMap>
 #include <QStringList>
+#include <QTimeZone>
 
 class MapBridge : public QObject
 {
@@ -46,6 +47,7 @@ public:
     Q_INVOKABLE void requestDem();
     QVariantMap setup() const { return mapSetup; }
 
+    void setTimeZone(const QString &id);
     void setRuns(const QStringList &files, const QString &units = {}, const QStringList &initialization = {});
     void setDemCorners(const double *corners);
     void setDrawing(bool drawing);
@@ -56,12 +58,15 @@ public:
     Q_INVOKABLE void selectDomain(double north, double south, double east, double west);
 
 signals:
+    void runLabelsChanged(const QStringList &labels);
     void runsAvailable(const QVariantList &runs);
     void demReady(const QVariantMap &image);
     void setupChanged();
     void boundingBoxReceived(double north, double south, double east, double west);
 
 private:
+    QStringList updateRunLabels();
+    QTimeZone timeZone = QTimeZone::utc();
     QVariantList runs;
     QVariantMap mapSetup{{"dem", QVariantList{}}, {"box", QVariantList{}},
                          {"editable", false}, {"drawing", false}, {"stations", QStringList{}}};

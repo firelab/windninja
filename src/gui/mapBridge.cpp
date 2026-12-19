@@ -36,11 +36,74 @@
 #include <QtMath>
 #include <cpl_string.h>
 #include <QFileInfo>
+#include <QDateTime>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <cpl_vsi.h>
 #include <gdal_utils.h>
 #include <cmath>
 #include <memory>
 #include <vector>
 #include <algorithm>
+
+// Read only the small metadata entry. The map loads the vector data on demand.
+static QJsonObject runMetadata(const QFileInfo &file)
+{
+    const QByteArray archive = "/vsizip/{" + file.absoluteFilePath().toUtf8() + "}/";
+    char **entries = VSIReadDir(archive.constData());
+    QByteArray member;
+    for (int i = 0; entries && entries[i]; ++i)
+    {
+        if (QByteArray(entries[i]).endsWith("_legend.json"))
+        {
+            member = entries[i];
+            break;
+        }
+    }
+    CSLDestroy(entries);
+    if (member.isEmpty()) return {};
+
+    VSILFILE *stream = VSIFOpenL((archive + member).constData(), "rb");
+    if (!stream) return {};
+    QByteArray bytes(16384, Qt::Uninitialized);
+    const auto length = VSIFReadL(bytes.data(), 1, bytes.size(), stream);
+    VSIFCloseL(stream);
+    bytes.resize(length);
+    return QJsonDocument::fromJson(bytes).object();
+}
+
+void MapBridge::setTimeZone(const QString &id)
+{
+    if (id.isEmpty()) return; // The combo box is being repopulated.
+    const QTimeZone zone(id.toUtf8());
+    timeZone = zone.isValid() ? zone : QTimeZone::utc();
+    if (!runs.isEmpty())
+        emit runLabelsChanged(updateRunLabels());
+}
+
+QStringList MapBridge::updateRunLabels()
+{
+    QStringList labels;
+    for (auto &item : runs)
+    {
+        QVariantMap run = item.toMap();
+        const QDateTime utc = run.value("validTimeUtc").toDateTime();
+        QString label = run.value("weatherModel").toString();
+        if (!label.isEmpty()) label += '\n';
+        if (utc.isValid())
+        {
+            const QDateTime local = utc.toTimeZone(timeZone);
+            label += local.toString("yyyy-MM-dd HH:mm t") +
+                     utc.toString(" (yyyy-MM-dd HH:mm 'UTC')");
+        }
+        else
+            label += tr("Run %1").arg(runs.size() - labels.size());
+        run["label"] = label;
+        item = run;
+        labels.append(label);
+    }
+    return labels;
+}
 
 void MapBridge::setRuns(const QStringList &files, const QString &units, const QStringList &initialization)
 {
@@ -53,11 +116,17 @@ void MapBridge::setRuns(const QStringList &files, const QString &units, const QS
             {"url", QUrl::fromLocalFile(file.absoluteFilePath()).toString(QUrl::FullyEncoded)},
             {"units", units}
         };
+        const QJsonObject metadata = runMetadata(file);
+        const QString timestamp = metadata.value("validTimeUtc").toString();
+        if (timestamp.endsWith('Z'))
+            run["validTimeUtc"] = QDateTime::fromString(timestamp, Qt::ISODate).toUTC();
+        run["weatherModel"] = metadata.value("weatherModel").toString();
         const QString model = initialization.value(runs.size());
         if (model.endsWith(".fgbz", Qt::CaseInsensitive))
             run["modelUrl"] = QUrl::fromLocalFile(QFileInfo(model).absoluteFilePath()).toString(QUrl::FullyEncoded);
         runs.append(run);
     }
+    updateRunLabels();
     emit runsAvailable(runs);
 }
 
