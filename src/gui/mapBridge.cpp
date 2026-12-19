@@ -97,7 +97,7 @@ QStringList MapBridge::updateRunLabels()
                      utc.toString(" (yyyy-MM-dd HH:mm 'UTC')");
         }
         else
-            label += tr("Run %1").arg(runs.size() - labels.size());
+            label += tr("Run %1").arg(labels.size() + 1);
         run["label"] = label;
         item = run;
         labels.append(label);
@@ -125,6 +125,17 @@ void MapBridge::setRuns(const QStringList &files, const QString &units, const QS
         if (model.endsWith(".fgbz", Qt::CaseInsensitive))
             run["modelUrl"] = QUrl::fromLocalFile(QFileInfo(model).absoluteFilePath()).toString(QUrl::FullyEncoded);
         runs.append(run);
+    }
+    // Imported files can arrive out of order. Sort whole records so the paired
+    // model stays with its simulation, even across daylight saving changes.
+    const auto time = [](const QVariant &run) {
+        return run.toMap().value("validTimeUtc").toDateTime();
+    };
+    if (std::all_of(runs.cbegin(), runs.cend(), [&](const QVariant &run) { return time(run).isValid(); }))
+    {
+        std::stable_sort(runs.begin(), runs.end(), [&](const QVariant &a, const QVariant &b) {
+            return time(a) < time(b);
+        });
     }
     updateRunLabels();
     emit runsAvailable(runs);

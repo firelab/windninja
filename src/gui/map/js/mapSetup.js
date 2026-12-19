@@ -55,7 +55,7 @@ function setupMapInputs(map, bridge) {
     map.on('windbounds', event => {
         windBounds = event.bounds;
         updateFit();
-        if (windBounds) {
+        if (windBounds && !event.preserveView) {
             map.fitBounds(windBounds, {pitch: map.getTerrain() ? map.getPitch() : 0,
                 bearing: map.getBearing(), padding: mapPadding(40), duration: 0, maxZoom: 19});
         }

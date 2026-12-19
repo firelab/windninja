@@ -82,6 +82,11 @@ function createRunPicker(load) {
     const list = element('runList');
     const previous = element('previousRun');
     const next = element('nextRun');
+    const play = element('playRuns');
+    const repeat = element('repeatRuns');
+    let playing = false;
+    let looping = false;
+    let timer;
     let runs = [];
     let index = -1;
 
@@ -91,9 +96,8 @@ function createRunPicker(load) {
     }
 
     function update(loading) {
-        // The solver supplies the newest timestep first.
-        previous.disabled = loading || index < 0 || index === runs.length - 1;
-        next.disabled = loading || index <= 0;
+        previous.disabled = loading || index <= 0;
+        next.disabled = loading || index < 0 || index === runs.length - 1;
         button.disabled = loading;
         const label = list.children[index]?.textContent || 'Select a timestep';
         element('runName').textContent = label;
@@ -101,31 +105,66 @@ function createRunPicker(load) {
         button.setAttribute('aria-label', 'Simulation run · ' + label);
     }
 
-    function select(i) {
+    function setPlaying(active) {
+        clearTimeout(timer);
+        playing = active;
+        play.setAttribute('aria-pressed', String(active));
+        play.title = active ? 'Pause playback' : 'Play timesteps';
+        play.setAttribute('aria-label', play.title);
+    }
+
+    // Start the delay only after this frame is ready. Never queue loads on a
+    // fixed interval: large grids can take longer than the frame duration.
+    function schedule() {
+        if (!playing || button.disabled) return;
+        if (!looping && index === runs.length - 1) {
+            setPlaying(false);
+            return;
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => select((index + 1) % runs.length, true), 1000);
+    }
+
+    function select(i, playback = false) {
         if (i < 0 || i >= runs.length) return;
+        if (!playback) setPlaying(false);
         close();
         list.children[index]?.removeAttribute('aria-current');
         index = i;
         list.children[index].setAttribute('aria-current', 'true');
         update(true);
-        load(runs[index]);
+        load(runs[index], playback);
     }
 
     function reset() {
+        setPlaying(false);
         close();
         list.children[index]?.removeAttribute('aria-current');
         index = -1;
         update(false);
     }
 
+    play.onclick = () => {
+        close();
+        setPlaying(!playing);
+        if (!playing || button.disabled) return;
+        if (index < 0 || index === runs.length - 1) select(0, true);
+        else schedule();
+    };
+    repeat.onclick = () => {
+        looping = !looping;
+        repeat.setAttribute('aria-pressed', String(looping));
+        if (playing && !looping && index === runs.length - 1) setPlaying(false);
+    };
     button.onclick = () => {
+        setPlaying(false);
         if (!list.hidden) return close();
         list.hidden = false;
         button.setAttribute('aria-expanded', 'true');
         list.children[Math.max(index, 0)]?.focus();
     };
-    previous.onclick = () => select(index + 1);
-    next.onclick = () => select(index - 1);
+    previous.onclick = () => select(index - 1);
+    next.onclick = () => select(index + 1);
     list.onkeydown = event => {
         const active = event.target;
         const target = {
@@ -167,7 +206,12 @@ function createRunPicker(load) {
         update(button.disabled);
     }
 
-    return {replace, reset, relabel, finish: () => update(false)};
+    function finish() {
+        update(false);
+        schedule();
+    }
+
+    return {replace, reset, relabel, finish};
 }
 
 function connectMap(picker, clearWind, map) {
@@ -268,7 +312,7 @@ function mapPadding(margin) {
 
 // Only read the paired initialization archive on demand. Keep its source
 // available across visibility changes, but discard it when the run changes.
-function setupModelWinds(map, popup) {
+function setupModelWinds(map, popup, widths) {
     const toggle = element('model');
     const status = element('modelStatus');
     const empty = {type: 'FeatureCollection', features: []};
@@ -276,7 +320,7 @@ function setupModelWinds(map, popup) {
     map.addSource('model-wind', {type: 'geojson', tolerance: 0, data: empty});
     map.addLayer({id: 'model-arrows', type: 'line', source: 'model-wind',
         layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'},
-        paint: {'line-color': ['get', 'color'], 'line-width': 2.5}});
+        paint: {'line-color': ['get', 'color'], 'line-width': widths['model-arrows']}});
     map.on('click', 'model-arrows', event => {
         const p = event.features[0].properties;
         popup.setLngLat(event.lngLat).setText('Weather model · ' + p.speed.toFixed(1) + ' ' + current.units +
@@ -294,11 +338,12 @@ function setupModelWinds(map, popup) {
         if (current.loaded || current.loading) return;
         const run = current;
         run.loading = true;
-        readRunArchive(run.url).then(data => readWindFile(data, false)).then(({field}) => {
+        return readRunArchive(run.url).then(data => readWindFile(data, false)).then(async ({field}) => {
             if (run !== current) return;
             const aboveScale = applyWindScale(field.features, run.rows);
             run.note = aboveScale ? 'Speeds above the legend maximum use the highest color.' : '';
-            map.getSource('model-wind').setData({type: 'FeatureCollection', features: field.features});
+            await map.getSource('model-wind').setData({type: 'FeatureCollection', features: field.features}, true);
+            if (run !== current) return;
             run.loaded = true;
             update();
         }).catch(error => {
@@ -323,7 +368,17 @@ function setupModelWinds(map, popup) {
             toggle.disabled ? 'Wind speed class thresholds unavailable for this run' : '';
         if (toggle.disabled) toggle.checked = false;
         map.getSource('model-wind').setData(empty);
-        update();
+        return update();
+    };
+}
+
+function vectorWidths(scale) {
+    // Scale both zoom stops so MapLibre can still interpolate as the user zooms.
+    const width = (low, high) => ['interpolate', ['linear'], ['zoom'], 11, low * scale, 16, high * scale];
+    return {
+        'wind-halo': width(1.1, 3),
+        arrows: width(0.7, 1.7),
+        'model-arrows': 2.5 * scale
     };
 }
 
@@ -348,12 +403,14 @@ function startMap() {
     let field, filename, units, setModel;
     const vectors = element('vectors');
     const opacity = element('windOpacity');
+    const thickness = element('windThickness');
     const spacing = element('spacing');
     const showLegend = element('showLegend');
     const legend = element('legend');
 
     function updateVectors() {
         const visible = vectors.checked;
+        thickness.disabled = !field;
         opacity.disabled = spacing.disabled = !field || !visible;
         for (const id of ['wind-halo', 'arrows'])
             map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
@@ -398,7 +455,7 @@ function startMap() {
         statusText('');
     }
 
-    async function load(file) {
+    async function load(file, playback) {
         if (!file) return;
         const revision = ++loadRevision;
         statusText('Reading ' + file.name + '…');
@@ -407,7 +464,8 @@ function startMap() {
             const next = await readWindFile(archive);
             if (revision !== loadRevision) return;
             popup.remove();
-            map.getSource('wind').setData({type: 'FeatureCollection', features: next.field.features});
+            // MapLibre's second argument requests completion of the worker update.
+            const windReady = map.getSource('wind').setData({type: 'FeatureCollection', features: next.field.features}, true);
             field = next.field;
             element('particles').disabled = false;
             updateFlow();
@@ -416,10 +474,17 @@ function startMap() {
             element('counts').textContent = next.field.count.toLocaleString() + ' cells';
             vectors.disabled = element('clearWind').disabled = false;
             updateVectors();
-            setModel(file, next.legend);
+            const modelReady = setModel(file, next.legend);
             showLegend.disabled = !displayLegend(next.legend, units);
             showLegend.onchange();
-            map.fire('windbounds', {bounds: field.bounds});
+            map.fire('windbounds', {bounds: field.bounds, preserveView: playback});
+            await Promise.all([windReady, modelReady]);
+            if (revision !== loadRevision) return;
+            await new Promise(resolve => {
+                map.once('render', resolve);
+                map.triggerRepaint();
+            });
+            if (revision !== loadRevision) return;
             statusText(filename + ' · Click a symbol to inspect exported values');
         } catch (error) {
             if (revision !== loadRevision) return;
@@ -467,15 +532,15 @@ function startMap() {
         map.addSource('wind', {
             type: 'geojson', tolerance: 0, data: {type: 'FeatureCollection', features: []}
         });
-        const width = (low, high) => ['interpolate', ['linear'], ['zoom'], 11, low, 16, high];
-        for (const [id, color, lineWidth] of [
-            ['wind-halo', '#ffffff', width(1.1, 3)],
-            ['arrows', ['get', 'color'], width(0.7, 1.7)]
+        const widths = vectorWidths(Number(thickness.value) / 100);
+        for (const [id, color] of [
+            ['wind-halo', '#ffffff'],
+            ['arrows', ['get', 'color']]
         ]) {
             map.addLayer({
                 id, type: 'line', source: 'wind',
                 layout: {'line-cap': 'round', 'line-join': 'round'},
-                paint: {'line-color': color, 'line-width': lineWidth, 'line-opacity': 0.94}
+                paint: {'line-color': color, 'line-width': widths[id], 'line-opacity': 0.94}
             });
         }
         map.on('click', 'wind-halo', event => {
@@ -485,7 +550,13 @@ function startMap() {
                 .setText('Speed ' + properties.speed.toFixed(1) + ' ' + (units || 'output units') + ' · ' + direction)
                 .addTo(map);
         });
-        setModel = setupModelWinds(map, popup);
+        setModel = setupModelWinds(map, popup, widths);
+        thickness.oninput = () => {
+            element('thicknessPercent').textContent = thickness.value + '%';
+            const scaled = vectorWidths(Number(thickness.value) / 100);
+            for (const [id, width] of Object.entries(scaled))
+                map.setPaintProperty(id, 'line-width', width);
+        };
         spacing.onchange = event => {
             const stride = Number(event.target.value);
             for (const id of ['wind-halo', 'arrows']) {

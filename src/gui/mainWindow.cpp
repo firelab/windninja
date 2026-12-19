@@ -1466,7 +1466,7 @@ void MainWindow::plotOutputs()
     // Keep each initialization paired with its simulation, including missing outputs.
     QStringList runs, initialization;
     const bool rawWinds = ui->weatherModelGroupBox->isChecked() && ui->rawWeatherModelOutputCheckBox->isChecked();
-    for (int i = numRuns - 1; i >= 0; --i)
+    for (int i = 0; i < numRuns; ++i)
     {
         runs.append(QString::fromUtf8(files[i]));
         if (rawWinds)

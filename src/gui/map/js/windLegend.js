@@ -74,27 +74,28 @@ function speedRange(low, high, separator) {
 }
 
 function windLegendSvg(rows, unit, recorded) {
-    const height = 48 + rows.length * 24 + (recorded ? 19 : 0);
+    const height = 32 + rows.length * 20 + (recorded ? 16 : 0);
+    // Match decodeWind's head length (37% of the shaft) and angles (±2.5 radians).
+    const arrow = 'M0 0H28M19.7 -6.2L28 0L19.7 6.2';
     const items = rows.slice().reverse().map(({color, low, high}, i) => {
-        const arrow = 'M0 0H34M25 -5.5L34 0L25 5.5';
         const label = speedRange(low, high, ' – ');
-        return `<g transform="translate(16 ${52 + i * 24})">
+        return `<g transform="translate(10 ${37 + i * 20})">
             <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-                <path d="${arrow}" stroke="#132f42" stroke-opacity=".52" stroke-width="4"/>
-                <path d="${arrow}" stroke="${color}" stroke-width="2.6"/>
+                <path d="${arrow}" stroke="#132f42" stroke-opacity=".48" stroke-width="2.1"/>
+                <path d="${arrow}" stroke="${color}" stroke-width="1.3"/>
             </g>
-            <text x="157" y="4.5" text-anchor="end" font-size="13">${label}</text>
+            <text x="125" y="4.2" text-anchor="end" font-size="12">${label}</text>
         </g>`;
     });
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="188" height="${height}"
-        viewBox="0 0 188 ${height}" font-family="DejaVu Sans, sans-serif" fill="#193747">
-        <rect width="188" height="${height}" fill="#fff" rx="9"/>
-        <text x="14" y="24" font-size="14" font-weight="bold">Wind speed</text>
-        ${unit ? `<rect x="126" y="9" width="48" height="20" rx="6" fill="#e0f2f1"/>
-        <text x="150" y="23" font-size="11" font-weight="bold" text-anchor="middle" fill="#126678">${unit}</text>` : ''}
-        <path d="M14 37H174" stroke="#d9e5e9"/>
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="${height}"
+        viewBox="0 0 144 ${height}" font-family="DejaVu Sans, sans-serif" fill="#193747">
+        <rect width="144" height="${height}" fill="#fff" rx="7"/>
+        <text x="9" y="18" font-size="12" font-weight="bold">Wind speed</text>
+        ${unit ? `<rect x="96" y="5" width="40" height="17" rx="5" fill="#e0f2f1"/>
+        <text x="116" y="17" font-size="10" font-weight="bold" text-anchor="middle" fill="#126678">${unit}</text>` : ''}
+        <path d="M9 26H135" stroke="#d9e5e9"/>
         ${items.join('')}
-        ${recorded ? `<text x="14" y="${height - 9}" fill="#536e7a" font-size="11">Values recorded in file</text>` : ''}
+        ${recorded ? `<text x="9" y="${height - 7}" fill="#536e7a" font-size="10">Values recorded in file</text>` : ''}
     </svg>`;
 }
 
