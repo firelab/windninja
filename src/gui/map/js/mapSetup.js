@@ -14,7 +14,8 @@ function setupMapInputs(map, bridge) {
     setupDemOverlay(map, bridge);
     const fit = element('fitDomain');
     const empty = {type: 'FeatureCollection', features: []};
-    const setStations = setupStationLayer(map, empty);
+    const selectRectangle = setupStationLayer(map, empty, bridge);
+    let rectangle = false;
     let state = {box: [], dem: []}, handles = [], start, windBounds;
     const canvas = map.getCanvas();
 
@@ -96,16 +97,21 @@ function setupMapInputs(map, bridge) {
         const changed = JSON.stringify([next.dem, next.box]) !== JSON.stringify([state.dem, state.box]);
         state = next;
         start = null;
-        element('drawHint').hidden = !state.drawing;
-        if (state.drawing) expandLayers(false);
-        canvas.style.cursor = state.drawing ? 'crosshair' : '';
+        rectangle = bridge.stationSetup.rectangle;
+        element('drawHint').hidden = !state.drawing && !rectangle;
+        element('drawHint').textContent = rectangle ? 'Drag across the map to add stations' :
+            'Drag across the map to select the download area';
+        if (state.drawing || rectangle) expandLayers(false);
+        canvas.style.cursor = state.drawing || rectangle ? 'crosshair' : '';
         updateFit();
         boundary.disabled = !state.dem.length;
         outline('dem', state.dem);
         renderBox();
         if (changed && !fit.disabled && !state.drawing) fitDomain();
-        setStations(state.stations);
     }
+    bridge.stationSetupChanged.connect(() => {
+        if (rectangle !== bridge.stationSetup.rectangle) sync();
+    });
     bridge.setupChanged.connect(sync);
     sync();
 
@@ -116,7 +122,7 @@ function setupMapInputs(map, bridge) {
         return map.unproject([event.clientX - rect.left, event.clientY - rect.top]);
     }
     canvas.addEventListener('pointerdown', event => {
-        if (!state.drawing || event.button !== 0 || !event.isPrimary) return;
+        if ((!state.drawing && !rectangle) || event.button !== 0 || !event.isPrimary) return;
         event.preventDefault();
         canvas.setPointerCapture(event.pointerId);
         start = position(event);
@@ -129,7 +135,10 @@ function setupMapInputs(map, bridge) {
         if (!start || !event.isPrimary) return;
         const box = domainBounds(start, position(event));
         start = null;
-        commit(box);
+        if (rectangle) {
+            renderBox();
+            selectRectangle(box);
+        } else commit(box);
     });
     canvas.addEventListener('pointercancel', () => {
         start = null;
@@ -137,14 +146,43 @@ function setupMapInputs(map, bridge) {
     });
 }
 
-function setupStationLayer(map, empty) {
+function setupStationLayer(map, empty, bridge) {
     const toggle = element('stations');
     const status = element('stationStatus');
     const popup = new maplibregl.Popup();
-    let request, timer, loadedUrl, count;
+    let config = {}, manual = toggle.checked, request, timer, loadedUrl, reported;
+    let stations = [], candidates = [];
     map.addSource('stations', {type: 'geojson', data: empty});
     map.addLayer({id: 'stations', type: 'circle', source: 'stations',
-        paint: {'circle-radius': 6, 'circle-stroke-width': 1.5, 'circle-stroke-color': 'white'}});
+        paint: {'circle-radius': 6, 'circle-stroke-width': 1.5, 'circle-stroke-color': 'white',
+            'circle-color': ['get', 'color']}});
+
+    function render() {
+        const selected = new Set(config.selected);
+        const features = [];
+        candidates = [];
+        for (const s of stations) {
+            if (s.LONGITUDE == null || s.LATITUDE == null) continue;
+            const coordinates = [Number(s.LONGITUDE), Number(s.LATITUDE)];
+            if (!s.STID || !coordinates.every(Number.isFinite)) continue;
+            const p = {id: s.STID, name: s.NAME, elevation: s.ELEVATION, state: s.STATE,
+                status: s.STATUS, color: '#1263bd'};
+            if (config.active) {
+                p.selected = selected.has(p.id);
+                if (p.selected) p.color = '#13804b';
+                candidates.push({coordinates, properties: p});
+            }
+            features.push({type: 'Feature', properties: p, geometry: {type: 'Point', coordinates}});
+        }
+        map.getSource('stations').setData({type: 'FeatureCollection', features});
+        status.textContent = features.length + ' stations';
+        if (config.active && loadedUrl && reported !== config.revision) {
+            reported = config.revision;
+            const rows = candidates.map(({properties: {id, name, elevation}}) =>
+                ({id, name, elevation}));
+            bridge.reportStations(config.revision, rows, true);
+        }
+    }
 
     async function refresh(url) {
         const controller = new AbortController();
@@ -155,16 +193,19 @@ function setupStationLayer(map, empty) {
             if (!response.ok) throw new Error();
             const data = await response.json();
             if (controller.signal.aborted) return;
-            if (!Array.isArray(data.features)) throw new Error();
-            map.getSource('stations').setData(data);
+            // Synoptic response code 2 indicates a successful query with no matches.
+            const code = Number(data.SUMMARY?.RESPONSE_CODE);
+            if (code !== 2 && ((code && code !== 1) || !Array.isArray(data.STATION)))
+                throw new Error();
+            stations = data.STATION || [];
             loadedUrl = url;
-            count = data.features.length;
-            status.textContent = count + ' stations';
+            reported = undefined;
+            render();
         } catch (error) {
             if (controller.signal.aborted) return;
-            loadedUrl = undefined;
-            map.getSource('stations').setData(empty);
             status.textContent = 'Synoptic stations unavailable.';
+            if (config.active && reported !== config.revision)
+                bridge.reportStations(config.revision, [], false);
         }
     }
 
@@ -179,23 +220,52 @@ function setupStationLayer(map, empty) {
             return;
         }
         const url = stationUrl(map.getBounds());
-        if (url === loadedUrl) {
-            status.textContent = count + ' stations';
-            return;
-        }
-        timer = setTimeout(() => refresh(url), 300);
+        if (url === loadedUrl) render();
+        else timer = setTimeout(() => refresh(url), 300);
     }
-    toggle.onchange = schedule;
+
+    function syncStations() {
+        const next = bridge.stationSetup;
+        const changed = next.active !== config.active || next.revision !== config.revision;
+        config = Object.assign({}, next);
+        popup.remove();
+        toggle.disabled = !!config.active;
+        toggle.checked = config.active || manual;
+        if (changed) {
+            reported = undefined;
+            candidates = [];
+            map.getSource('stations').setData(empty);
+            schedule();
+        } else if (toggle.checked && loadedUrl) render();
+    }
+    toggle.onchange = () => { manual = toggle.checked; schedule(); };
     map.on('moveend', () => { if (toggle.checked) schedule(); });
     document.addEventListener('visibilitychange', schedule);
+    bridge.stationSetupChanged.connect(syncStations);
+    syncStations();
+
     map.on('click', 'stations', event => {
         const {properties: p, geometry} = event.features[0];
-        popup.setLngLat(geometry.coordinates.slice(0, 2))
-            .setText([p.name, p.stid, p.state, p.elevation != null ? p.elevation + ' ft' : '', p.status]
-                .filter(Boolean).join(' · ')).addTo(map);
+        const panel = document.createElement('div');
+        panel.textContent = [p.name, p.id, p.state, p.elevation != null ? p.elevation + ' ft' : '',
+            p.status].filter(Boolean).join(' · ');
+        if (config.active && !config.rectangle) {
+            const button = document.createElement('button');
+            button.textContent = p.selected ? 'Deselect station' : 'Select station';
+            button.style.display = 'block';
+            button.onclick = () => {
+                bridge.chooseStations(config.revision, [p.id], false);
+                popup.remove();
+            };
+            panel.appendChild(button);
+        }
+        popup.setLngLat(geometry.coordinates.slice(0, 2)).setDOMContent(panel).addTo(map);
     });
-    return ids => map.setPaintProperty('stations', 'circle-color',
-        ['case', ['in', ['get', 'stid'], ['literal', ids]], '#d32929', '#1263bd']);
+    return ([west, south, east, north]) => {
+        const ids = candidates.filter(({coordinates: [x, y]}) =>
+            x >= west && x <= east && y >= south && y <= north).map(c => c.properties.id);
+        bridge.chooseStations(config.revision, ids, true);
+    };
 }
 
 function setupDemOverlay(map, bridge) {

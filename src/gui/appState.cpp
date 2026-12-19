@@ -222,48 +222,20 @@ void AppState::updateDomainAverageInputState()
 
 void AppState::updatePointInitializationInputState()
 {
-    if(ui->pointInitializationGroupBox->isChecked())
-    {
-        if(!isSurfaceInputValid)
-        {
-            isPointInitializationValid = false;
-            ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setIcon(0, crossIcon);
-            ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setToolTip(0, "Check Surface Input");
-        }
-        else
-        {
-            if(!isStationFileSelected)
-            {
-                isPointInitializationValid = false;
-                ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setIcon(0, crossIcon);
-                ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setToolTip(0, "No Station files selected");
-            }
-            else if(!isStationDataValid)
-            {
-                isPointInitializationValid = false;
-                ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setIcon(0, crossIcon);
-                ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setToolTip(0, "Invalid Station data detected");
-            }
-            else if(!isStationFileSelectionValid)
-            {
-                isPointInitializationValid = false;
-                ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setIcon(0, crossIcon);
-                ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setToolTip(0, "Mismatched file types selected, cannot proceed");
-            }
-            else
-            {
-                isPointInitializationValid = true;
-                ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setIcon(0, tickIcon);
-                ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setToolTip(0, "Valid");
-            }
-        }
-    }
+    auto *item = ui->treeWidget->topLevelItem(1)->child(3)->child(1);
+    const bool enabled = ui->pointInitializationGroupBox->isChecked();
+    isPointInitializationValid = enabled && isSurfaceInputValid && isStationTimeValid && isStationSelected;
+    item->setIcon(0, !enabled ? bulletIcon : isPointInitializationValid ? tickIcon : crossIcon);
+    if (!enabled)
+        item->setToolTip(0, "Not selected");
+    else if (!isSurfaceInputValid)
+        item->setToolTip(0, "Check Surface Input");
+    else if (!isStationTimeValid)
+        item->setToolTip(0, "Check station simulation times");
+    else if (!isStationSelected)
+        item->setToolTip(0, "Select stations on the map");
     else
-    {
-        isPointInitializationValid = false;
-        ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setIcon(0, bulletIcon);
-        ui->treeWidget->topLevelItem(1)->child(3)->child(1)->setToolTip(0, "Not selected");
-    }
+        item->setToolTip(0, "Valid");
 
     updateInputState();
 }

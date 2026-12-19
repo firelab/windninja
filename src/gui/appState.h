@@ -56,9 +56,8 @@ public:
     int DomainAvgTableNumRuns = 0;
     int DomainAvgTableNumZeroRuns = 0;
     bool isDomainAverageInitializationValid = false;
-    bool isStationFileSelected = false;
-    bool isStationDataValid = false;
-    bool isStationFileSelectionValid = false;
+    bool isStationSelected = false;
+    bool isStationTimeValid = false;
     bool isPointInitializationValid = false;
     bool isWeatherModelFileSelected = false;
     bool isWeatherModelForecastValid = false;

@@ -303,7 +303,6 @@ void MainWindow::connectSignals()
 
     connect(menuBar, &MenuBar::writeToConsoleSignal, this, &MainWindow::writeToConsole);
     connect(surfaceInput, &SurfaceInput::writeToConsoleSignal, this, &MainWindow::writeToConsole, Qt::QueuedConnection);
-    connect(pointInitializationInput, &PointInitializationInput::writeToConsoleSignal, this, &MainWindow::writeToConsole, Qt::QueuedConnection);
     connect(weatherModelInput, &WeatherModelInput::writeToConsoleSignal, this, &MainWindow::writeToConsole, Qt::QueuedConnection);
 
     connect(ui->massSolverCheckBox, &QCheckBox::toggled, this, &MainWindow::massSolverCheckBoxToggled);
@@ -319,7 +318,7 @@ void MainWindow::connectSignals()
     connect(ui->timeZoneComboBox, &QComboBox::currentTextChanged, mapBridge, &MapBridge::setTimeZone);
     mapBridge->setTimeZone(ui->timeZoneComboBox->currentText());
     connect(mapBridge, &MapBridge::boundingBoxReceived, surfaceInput, &SurfaceInput::boundingBoxReceived);
-    connect(surfaceInput, &SurfaceInput::updateTreeView, pointInitializationInput, &PointInitializationInput::updateTreeView);
+    connect(surfaceInput, &SurfaceInput::updateTreeView, pointInitializationInput, &PointInitializationInput::resetDomain);
     connect(surfaceInput, &SurfaceInput::updateTreeView, weatherModelInput, &WeatherModelInput::updateTreeView);
     connect(webEngineView, &QWebEngineView::loadFinished, this, &MainWindow::readSettings);
 
@@ -511,6 +510,9 @@ void MainWindow::solveButtonClicked()
 {
     AppState& state = AppState::instance();
 
+    if (state.isPointInitializationValid && !pointInitializationInput->prepareStations())
+        return;
+
     maxProgress = 100;
     //progressDialog = new QProgressDialog("Initializing Runs...", "Cancel", 0, maxProgress, ui->centralwidget);
     progressDialog = new QProgressDialog(ui->centralwidget);
@@ -610,182 +612,8 @@ void MainWindow::solveButtonClicked()
     {
         initializationMethod = "point";
 
-        NinjaToolsH* ninjaTools = NinjaMakeTools();
-
-        ninjaErr = NinjaSetToolsComMessageHandler(ninjaTools, &comMessageHandler, this, papszOptions);
-        if(ninjaErr != NINJA_SUCCESS)
-        {
-            qDebug() << "NinjaSetToolsComMessageHandler(): ninjaErr =" << ninjaErr;
-        }
-
-        QVector<QString> stationFiles = pointInitializationInput->getStationFiles();
-        QString DEMTimeZone = ui->timeZoneComboBox->currentText();
-        QByteArray timeZoneBytes = ui->timeZoneComboBox->currentText().toUtf8();
-
-        std::vector<QByteArray> stationFilesBytes;
-        stationFilesBytes.reserve(stationFiles.size());
-        std::vector<const char*> stationFileNames;
-        stationFileNames.reserve(stationFiles.size());
-        for (int i = 0; i < stationFiles.size(); i++)
-        {
-            stationFilesBytes.push_back(stationFiles[i].toUtf8());
-            stationFileNames.push_back(stationFilesBytes.back().constData());
-        }
-
-        QString DEMPath = ui->elevationInputFileLineEdit->property("fullpath").toString();
-        bool momentumFlag = ui->momentumSolverCheckBox->isChecked();
-
-        if(ui->pointInitializationTreeView->property("timeSeriesFlag").toBool())
-        {
-            CPLDebug("STATION_FETCH", "Time Series option selected...");
-
-            QDateTime start = ui->weatherStationDataStartDateTimeEdit->dateTime();
-            QDateTime end   = ui->weatherStationDataEndDateTimeEdit->dateTime();
-
-            QVector<int> year   = { start.date().year(),   end.date().year() };
-            QVector<int> month  = { start.date().month(),  end.date().month() };
-            QVector<int> day    = { start.date().day(),    end.date().day() };
-            QVector<int> hour   = { start.time().hour(),   end.time().hour() };
-            QVector<int> minute = { start.time().minute(), end.time().minute() };
-
-            int nTimeSteps = ui->weatherStationDataTimestepsSpinBox->value();
-
-            QVector<int> outYear(nTimeSteps);
-            QVector<int> outMonth(nTimeSteps);
-            QVector<int> outDay(nTimeSteps);
-            QVector<int> outHour(nTimeSteps);
-            QVector<int> outMinute(nTimeSteps);
-
-            if(nTimeSteps == 1)
-            {
-                CPLDebug("STATION_FETCH", "USER WANTS 1 STEP, USING START TIME...");
-
-                int startYear = year[0];
-                int startMonth = month[0];
-                int startDay = day[0];
-                int startHour = hour[0];
-                int startMinute = minute[0];
-
-                int endYear, endMonth, endDay, endHour, endMinute;
-
-                ninjaErr = NinjaGenerateSingleTimeObject(
-                    ninjaTools,
-                    startYear, startMonth, startDay, startHour, startMinute,
-                    timeZoneBytes.constData(),
-                    &endYear, &endMonth, &endDay, &endHour, &endMinute
-                    );
-                if(ninjaErr != NINJA_SUCCESS)
-                {
-                    qDebug() << "NinjaGenerateSingleTimeObject: ninjaErr =" << ninjaErr;
-                }
-
-                outYear[0] = endYear;
-                outMonth[0] = endMonth;
-                outDay[0] = endDay;
-                outHour[0] = endHour;
-                outMinute[0] = endMinute;
-            }
-            else
-            {
-                CPLDebug("STATION_FETCH", "USING TIME LIST...");
-
-                ninjaErr = NinjaGetTimeList(
-                    ninjaTools,
-                    year.data(), month.data(), day.data(),
-                    hour.data(), minute.data(),
-                    outYear.data(), outMonth.data(), outDay.data(),
-                    outHour.data(), outMinute.data(),
-                    nTimeSteps, timeZoneBytes.data()
-                );
-                if(ninjaErr != NINJA_SUCCESS)
-                {
-                    qDebug() << "NinjaGetTimeList: ninjaErr =" << ninjaErr;
-                }
-            }
-
-            if(ninjaErr == NINJA_SUCCESS)
-            {
-                CPLDebug("STATION_FETCH", "TIME LIST GENERATED...");
-
-                numNinjas = ui->weatherStationDataTimestepsSpinBox->value();
-
-                ninjaErr = NinjaMakePointArmy( ninjaArmy,
-                    outYear.data(), outMonth.data(), outDay.data(),
-                    outHour.data(), outMinute.data(), nTimeSteps,
-                    DEMTimeZone.toUtf8().data(), stationFileNames.data(),
-                    stationFileNames.size(), DEMPath.toUtf8().data(),
-                    true, momentumFlag, papszOptions
-                    );
-                if(ninjaErr != NINJA_SUCCESS)
-                {
-                    qDebug() << "NinjaMakePointArmy: ninjaErr =" << ninjaErr;
-                }
-            }
-
-            if(ninjaErr != NINJA_SUCCESS)
-            {
-                // do cleanup before the return, similar to finishedSolve()
-
-//                ninjaErr = NinjaDestroyTools(ninjaTools, papszOptions);
-//                if(ninjaErr != NINJA_SUCCESS)
-//                {
-//                    printf("NinjaDestroyTools: ninjaErr = %d\n", ninjaErr);
-//                }
-            }
-        }
-        else
-        {
-            CPLDebug("STATION_FETCH", "USING CURRENT/LATEST TIME DATA...");
-
-            int year, month, day, hour, minute;
-            QDateTime date = ui->weatherStationDataLabel->property("simulationTime").toDateTime();
-            year = date.date().year();
-            month = date.date().month();
-            day = date.date().day();
-            hour = date.time().hour();
-            minute = date.time().minute();
-
-            int outYear, outMonth, outDay, outHour, outMinute;
-
-            ninjaErr = NinjaGenerateSingleTimeObject(
-                ninjaTools,
-                year, month, day, hour, minute,
-                timeZoneBytes.constData(),
-                &outYear, &outMonth, &outDay, &outHour, &outMinute
-                );
-            if (ninjaErr != NINJA_SUCCESS)
-            {
-                qDebug() << "NinjaGenerateSingleTimeObject: ninjaErr =" << ninjaErr;
-            }
-
-            QVector<int> yearVec   = { outYear };
-            QVector<int> monthVec  = { outMonth };
-            QVector<int> dayVec    = { outDay };
-            QVector<int> hourVec   = { outHour };
-            QVector<int> minuteVec = { outMinute };
-
-            numNinjas = 1;
-            int nTimeSteps = 1;
-
-            if(ninjaErr == NINJA_SUCCESS)
-            {
-                CPLDebug("STATION_FETCH", "TIME LIST GENERATED...");
-
-                ninjaErr = NinjaMakePointArmy( ninjaArmy,
-                    yearVec.data(), monthVec.data(), dayVec.data(),
-                    hourVec.data(), minuteVec.data(), nTimeSteps,
-                    DEMTimeZone.toUtf8().data(),
-                    stationFileNames.data(),
-                    static_cast<int>(stationFileNames.size()),
-                    DEMPath.toUtf8().data(),
-                    true, momentumFlag, papszOptions
-                );
-                if(ninjaErr != NINJA_SUCCESS)
-                {
-                    qDebug() << "NinjaMakePointArmy ninjaErr =" << ninjaErr;
-                }
-            }
-        }
+        numNinjas = ui->weatherStationDataTimestepsSpinBox->value();
+        ninjaErr = pointInitializationInput->makeArmy(ninjaArmy, papszOptions);
     }
     else if(state.isWeatherModelInitializationValid)
     {

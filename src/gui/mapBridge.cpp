@@ -170,31 +170,6 @@ void MapBridge::setDemCorners(const double *corners)
     setDrawing(false);
 }
 
-void MapBridge::setStations(const QStringList &ids)
-{
-    mapSetup["stations"] = ids;
-    emit setupChanged();
-}
-
-void MapBridge::setStationBuffer(double miles)
-{
-    const auto points = mapSetup.value("dem").toList();
-    if (points.isEmpty()) return;
-    double west = 180, east = -180, south = 90, north = -90;
-    for (const auto &point : points)
-    {
-        const auto xy = point.toList();
-        west = std::min(west, xy[0].toDouble());
-        east = std::max(east, xy[0].toDouble());
-        south = std::min(south, xy[1].toDouble());
-        north = std::max(north, xy[1].toDouble());
-    }
-    // Preserve the station search overlay's existing miles-per-degree approximation.
-    const double dy = miles / 69.0;
-    const double dx = dy / std::cos(qDegreesToRadians((south + north) / 2));
-    setBounds(north + dy, south - dy, east + dx, west - dx, false);
-}
-
 void MapBridge::selectDomain(double north, double south, double east, double west)
 {
     if (setBounds(north, south, east, west))

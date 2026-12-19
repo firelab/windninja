@@ -38,6 +38,7 @@
 class MapBridge : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap stationSetup READ stationSetup NOTIFY stationSetupChanged)
     Q_PROPERTY(QVariantMap setup READ setup NOTIFY setupChanged)
 
 public:
@@ -52,8 +53,17 @@ public:
     void setDemCorners(const double *corners);
     void setDrawing(bool drawing);
     bool setBounds(double north, double south, double east, double west, bool editable = true);
-    void setStationBuffer(double miles);
-    void setStations(const QStringList &ids);
+    QVariantMap stationSetup() const { return stationState; }
+    void setStationSetup(const QVariantMap &state)
+    {
+        if (state == stationState) return;
+        stationState = state;
+        emit stationSetupChanged();
+    }
+    Q_INVOKABLE void reportStations(int revision, const QVariantList &rows, bool success)
+    { emit stationsReceived(revision, rows, success); }
+    Q_INVOKABLE void chooseStations(int revision, const QStringList &ids, bool rectangle)
+    { emit stationsChosen(revision, ids, rectangle); }
     Q_INVOKABLE void ready() { emit runsAvailable(runs); }
     Q_INVOKABLE void selectDomain(double north, double south, double east, double west);
 
@@ -61,6 +71,9 @@ signals:
     void runLabelsChanged(const QStringList &labels);
     void runsAvailable(const QVariantList &runs);
     void demReady(const QVariantMap &image);
+    void stationSetupChanged();
+    void stationsReceived(int revision, const QVariantList &rows, bool success);
+    void stationsChosen(int revision, const QStringList &ids, bool rectangle);
     void setupChanged();
     void boundingBoxReceived(double north, double south, double east, double west);
 
@@ -68,8 +81,9 @@ private:
     QStringList updateRunLabels();
     QTimeZone timeZone = QTimeZone::utc();
     QVariantList runs;
+    QVariantMap stationState;
     QVariantMap mapSetup{{"dem", QVariantList{}}, {"box", QVariantList{}},
-                         {"editable", false}, {"drawing", false}, {"stations", QStringList{}}};
+                         {"editable", false}, {"drawing", false}};
     QString demPath;
     int demRevision = 0;
     bool previewRequested = false;
