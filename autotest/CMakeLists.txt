@@ -389,3 +389,7 @@ if(RUN_CFG_TESTS)
     endforeach(cfgtest ${cfgtests})
 endif(RUN_CFG_TESTS)
 
+
+if(NINJA_GUI)
+    add_subdirectory(gui)
+endif()

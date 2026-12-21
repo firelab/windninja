@@ -21,12 +21,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libboost-date-time-dev libboost-program-options-dev \
-            libboost-test-dev libgdal-dev libhwloc-dev libnetcdf-dev libshp-dev pkg-config
-      - name: Build the output writer and tests
+            libboost-test-dev libgdal-dev libhwloc-dev libnetcdf-dev libshp-dev pkg-config \
+            qt6-base-dev qt6-webengine-dev qt6-webengine-dev-tools libqt6webenginecore6-bin
+      - name: Build the output writer and Qt tests
         run: |
-          cmake -S . -B build -DNINJA_GUI=OFF -DBUILD_TESTING=ON -DSKIP_GETDATE=ON \
+          cmake -S . -B build -DNINJA_GUI=ON -DBUILD_TESTING=ON -DSKIP_GETDATE=ON \
             -DDISABLE_THREDDS_UPDATE=ON -DNODE_EXECUTABLE="$(command -v node)"
-          cmake --build build --target test_main --parallel 2
+          cmake --build build --target test_main test_gui --parallel 2
       - name: Run offline map tests
         env:
           WINDNINJA_DATA: ${{ github.workspace }}/data

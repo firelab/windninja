@@ -22,3 +22,24 @@ CTest runs the C++ writer first, passes the archive path through
 
 The tests exercise data and interactions with simulated map and Qt callbacks.
 They do not start Qt WebEngine or verify WebGL rendering.
+
+## Qt integration tests
+
+With Qt 6 Test, Widgets, WebEngineWidgets and WebChannel installed, use a
+GUI-enabled build for the combined suite.
+
+```sh
+cmake -S . -B build-gui -DNINJA_GUI=ON -DBUILD_TESTING=ON -DSKIP_GETDATE=ON -DDISABLE_THREDDS_UPDATE=ON
+cmake --build build-gui --target test_main test_gui --parallel 2
+WINDNINJA_DATA="$PWD/data" ctest --test-dir build-gui -L map --output-on-failure
+```
+
+Use `-L gui` to run just the Qt tests. Each case runs in a fresh process with
+the offscreen Qt platform. The tests exercise the map bridge, point setup,
+forecast selection and DEM rendering using local data. The forecast test
+starts at the file selection step after a successful download.
+
+The `webengine` test uses the packaged page, timestep picker and WebChannel
+with simulated map callbacks. It needs a host that permits Chromium to launch
+its subprocesses. Use `-L gui -LE webengine` to run the remaining Qt cases
+on restricted hosts. These checks do not exercise live downloads or WebGL.

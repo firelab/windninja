@@ -58,6 +58,7 @@ public slots:
     void updateTreeView();
 
 private slots:
+    void selectDownloadedModel(const QString &path);
     void updateProgressMessage(const QString message);
     void weatherModelDownloadButtonClicked();
     void weatherModelFileTreeViewItemSelectionChanged(const QItemSelection &selected);
@@ -96,8 +97,6 @@ private:
         "NMM=Non-hydrostatic Mesoscale Model",
         "NBM=National Blend of Models"
     };
-
-    void selectDownloadedModel(const QString &path);
 };
 
 #endif // WEATHERMODELINPUT_H

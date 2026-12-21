@@ -247,5 +247,12 @@
 <script src="js/windLegend.js"></script>
 <script src="js/fireLayers.js"></script>
 <script src="js/windPreview.js"></script>
+<script id="startMap">
+    try {
+        startMap();
+    } catch (error) {
+        statusText('MapLibre could not start. Check WebGL support. ' + error.message, true);
+    }
+</script>
 </body>
 </html>
