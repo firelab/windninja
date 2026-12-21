@@ -42,6 +42,7 @@ set(TEST_SOURCES test_main.cpp
                  test_srtm.cpp
                  test_gdal_fetch.cpp
                  test_gdal_output.cpp
+                 test_fgbz_output.cpp
                  test_gdal_util.cpp
                  test_grid_interp.cpp
                  test_array2d.cpp
@@ -86,6 +87,33 @@ if(TEST_API)
 endif(TEST_API)
 
 enable_testing()
+
+add_test(NAME test_fgbz_output COMMAND test_main --run_test=fgbz)
+set_tests_properties(test_fgbz_output PROPERTIES LABELS map)
+
+# These exercise the scripts bundled in the viewer, without Qt or npm packages.
+find_program(NODE_EXECUTABLE NAMES node nodejs)
+if(NODE_EXECUTABLE)
+    execute_process(COMMAND "${NODE_EXECUTABLE}" -p "process.versions.node.split('.')[0]"
+                    OUTPUT_VARIABLE NODE_MAJOR OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+if(NODE_MAJOR GREATER_EQUAL 18)
+    foreach(script test_wind_field map/test_legend map/test_playback map/test_stations map/test_fire map/test_domain)
+        get_filename_component(name "${script}" NAME)
+        add_test(NAME ${name} COMMAND "${NODE_EXECUTABLE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/${script}.js")
+        set_tests_properties(${name} PROPERTIES LABELS map)
+    endforeach()
+
+    set(archive "${CMAKE_CURRENT_BINARY_DIR}/map-test.fgbz")
+    add_test(NAME test_fgbz_reader COMMAND "${NODE_EXECUTABLE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/map/test_archive.js")
+    add_test(NAME cleanup_fgbz COMMAND "${CMAKE_COMMAND}" -E remove -f "${archive}")
+    set_tests_properties(test_fgbz_output test_fgbz_reader PROPERTIES ENVIRONMENT "WINDNINJA_TEST_FGBZ=${archive}")
+    set_tests_properties(test_fgbz_output PROPERTIES FIXTURES_SETUP map_archive)
+    set_tests_properties(test_fgbz_reader PROPERTIES FIXTURES_REQUIRED map_archive LABELS map)
+    set_tests_properties(cleanup_fgbz PROPERTIES FIXTURES_CLEANUP map_archive LABELS map)
+else()
+    message(STATUS "Node.js 18+ unavailable; skipping JavaScript map tests")
+endif()
 
 if(TEST_API)
     add_test(test_capi test_api)

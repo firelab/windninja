@@ -584,8 +584,10 @@ function startMap() {
     });
 }
 
-try {
-    startMap();
-} catch (error) {
-    statusText('MapLibre could not start. Check WebGL support. ' + error.message, true);
+if (typeof window !== 'undefined') {
+    try {
+        startMap();
+    } catch (error) {
+        statusText('MapLibre could not start. Check WebGL support. ' + error.message, true);
+    }
 }
