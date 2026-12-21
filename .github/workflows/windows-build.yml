@@ -28,14 +28,29 @@ jobs:
           path: vcpkg
 
       - name: Bootstrap vcpkg
+        id: vcpkg
         shell: pwsh
         run: |
           "VCPKG_ROOT=$PWD\vcpkg" >> $env:GITHUB_ENV
+          $compiler = "${env:ProgramFiles}\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt"
+          "toolset=$((Get-Content $compiler -Raw).Trim())" >> $env:GITHUB_OUTPUT
+          $archives = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\vcpkg-archives" -Force
+          "VCPKG_DEFAULT_BINARY_CACHE=$($archives.FullName)" >> $env:GITHUB_ENV
           .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      # Cache only vcpkg's ABI-checked packages, never the build or installer.
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg-archives
+          key: vcpkg-x64-windows-${{ steps.vcpkg.outputs.toolset }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-x64-windows-${{ steps.vcpkg.outputs.toolset }}-
 
       - name: Install Qt for MSVC
         uses: jurplel/install-qt-action@v4
         with:
+          cache: true
           version: '6.2.4'
           arch: win64_msvc2019_64
           modules: 'qtwebengine qtpositioning qtserialport qtwebchannel'
