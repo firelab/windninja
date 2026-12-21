@@ -290,7 +290,6 @@ public:
         virtual void write(Ostream&) const;
 };
 
-
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 } // End namespace Foam

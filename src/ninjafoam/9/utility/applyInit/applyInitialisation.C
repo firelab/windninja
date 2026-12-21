@@ -70,7 +70,7 @@ int main(int argc, char *argv[])
     // find the patchname to use to find the right dictionary
     // to lookup correct values of coefficients
     word patchName;
-    forAll(U.boundaryField().types(),patchI)
+    forAll(U.boundaryField().types(), patchI)
     {
         if(!U.boundaryField().types()[patchI].compare(word("logProfileVelocityInlet")))
         {
@@ -135,6 +135,5 @@ int main(int argc, char *argv[])
     return 0;
 
 }
-
 
 // ************************************************************************* //
