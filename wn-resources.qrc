@@ -42,6 +42,7 @@
         <file alias="map/js/stationHistory.js">src/gui/map/js/stationHistory.js</file>
         <file alias="map/js/mapSetup.js">src/gui/map/js/mapSetup.js</file>
         <file alias="map/js/windLegend.js">src/gui/map/js/windLegend.js</file>
+        <file alias="map/js/fireLayers.js">src/gui/map/js/fireLayers.js</file>
         <file alias="map/js/windPreview.js">src/gui/map/js/windPreview.js</file>
         <file alias="map/js/windFlow.js">src/gui/map/js/windFlow.js</file>
         <file alias="map/js/windField.js">src/gui/map/js/windField.js</file>

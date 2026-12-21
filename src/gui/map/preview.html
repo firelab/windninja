@@ -86,6 +86,10 @@
     .station-charts svg { width: 100%; background: #f5f9fb; border-radius: 5px; fill: #48616f; font-size: 11px; }
     .station-charts circle:hover { stroke: #183947; stroke-width: 1.5; }
     @media (max-width: 430px) { .station-charts { grid-template-columns: 1fr; } }
+    #fireLayers label::after { content: ''; width: 9px; height: 9px; border-radius: 50%;
+                               background: var(--marker); order: -1; }
+    #fireLayers input { order: -2; }
+    #fireLayers small { margin-left: auto; color: #48616f; text-align: right; }
 </style>
 </head>
 <body>
@@ -151,6 +155,14 @@
                     <output id="factor" for="scale">1.0×</output>
                 </label>
             </section>
+            <section id="fireLayers">
+                <h2>Fire activity</h2>
+                <label title="Current NIFC incidents and available fire perimeters"><input id="fire-active" type="checkbox">Active incidents<small id="fire-active-status" role="status"></small></label>
+                <small id="fire-perimeters-status" role="status"></small>
+                <label title="NIFC fires discovered or declared out in the last 7 days"><input id="fire-recent" type="checkbox">Recent incidents<small id="fire-recent-status" role="status"></small></label>
+                <label title="Last 48 hours."><input id="fire-modis" type="checkbox">MODIS hotspots<small id="fire-modis-status" role="status"></small></label>
+                <label title="Last 48 hours."><input id="fire-viirs" type="checkbox">VIIRS hotspots<small id="fire-viirs-status" role="status"></small></label>
+            </section>
             <section id="setupTools" hidden>
                 <h2>Observations</h2>
                 <label><input id="stations" type="checkbox">Weather stations</label>
@@ -213,6 +225,7 @@
 <script src="js/stationHistory.js"></script>
 <script src="js/mapSetup.js"></script>
 <script src="js/windLegend.js"></script>
+<script src="js/fireLayers.js"></script>
 <script src="js/windPreview.js"></script>
 </body>
 </html>

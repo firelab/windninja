@@ -564,6 +564,7 @@ function startMap() {
             }
         };
         element('clearWind').onclick = clearWind;
+        setupFireLayers(map, popup);
         setupBasemaps(map);
         statusText('');
         connectMap(picker, clearWind, map);
