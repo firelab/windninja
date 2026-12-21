@@ -12,7 +12,7 @@ jobs:
   build:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Read the vcpkg baseline
         id: manifest
@@ -21,7 +21,7 @@ jobs:
           $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
           "baseline=$($manifest.'builtin-baseline')" >> $env:GITHUB_OUTPUT
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           repository: microsoft/vcpkg
           ref: ${{ steps.manifest.outputs.baseline }}
@@ -59,3 +59,47 @@ jobs:
           if not exist build\src\gui\QtWebEngineProcess.exe exit /b 1
           set "WINDNINJA_DATA=%CD%\data"
           build\src\cli\WindNinja_cli.exe --help
+
+      - name: Package the Windows installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $name = "WindNinja-$version-win64"
+          cpack --config build/CPackConfig.cmake -G NSIS -C Release -B dist -D "CPACK_PACKAGE_FILE_NAME=$name"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash "dist/$name.exe" -Algorithm SHA256).Hash
+          "$hash  $name.exe" | Set-Content "dist/$name.exe.sha256" -Encoding ascii
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: |
+            dist/*.exe
+            dist/*.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  verify-installer:
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+
+      - name: Install and check the packaged application
+        shell: pwsh
+        run: |
+          $installer = Get-Item WindNinja-*-win64.exe
+          $expected = (Get-Content "$($installer.FullName).sha256").Split(' ')[0]
+          if ((Get-FileHash $installer.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
+          $root = "$env:RUNNER_TEMP\WindNinja"
+          $setup = Start-Process $installer.FullName -ArgumentList "/S /D=$root" -Wait -PassThru
+          if ($setup.ExitCode) { throw "Installer exited with $($setup.ExitCode)" }
+          foreach ($file in 'bin\WindNinja.exe', 'bin\QtWebEngineProcess.exe',
+                   'bin\platforms\qwindows.dll', 'bin\resources\icudtl.dat',
+                   'bin\vcomp140.dll', 'share\windninja\date_time_zonespec.csv',
+                   'share\windninja\proj-data\data\proj.db') {
+            if (!(Test-Path "$root\$file")) { throw "Missing installed file: $file" }
+          }
+          & "$root\bin\WindNinja_cli.exe" --help

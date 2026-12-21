@@ -620,7 +620,8 @@ if(WIN32)
         install(DIRECTORY "${FOAM_MINGW_PATH}/platforms" DESTINATION bin)
     endif(NINJAFOAM)
 
-    install(PROGRAMS ${MSVC_REDIST_DIR}/x64/Microsoft.VC143.OpenMP/vcomp140.dll DESTINATION bin COMPONENT apps)
+    # Let InstallRequiredSystemLibraries locate the matching MSVC OpenMP runtime.
+    set(CMAKE_INSTALL_OPENMP_LIBRARIES ON)
 endif(WIN32)
 
 set(ZIPFILES "")
