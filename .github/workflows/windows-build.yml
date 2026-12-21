@@ -1,0 +1,61 @@
+name: Windows build
+
+on:
+  push:
+    branches: [windows-build-automation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the vcpkg baseline
+        id: manifest
+        shell: pwsh
+        run: |
+          $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
+          "baseline=$($manifest.'builtin-baseline')" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ steps.manifest.outputs.baseline }}
+          path: vcpkg
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          "VCPKG_ROOT=$PWD\vcpkg" >> $env:GITHUB_ENV
+          .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Install Qt for MSVC
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.2.4'
+          arch: win64_msvc2019_64
+          modules: 'qtwebengine qtpositioning qtserialport qtwebchannel'
+
+      - name: Build the x64 Release GUI and CLI
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cmake -S . -B build -G Ninja ^
+            -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_TOOLCHAIN_FILE="%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake" ^
+            -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALL_OPTIONS=--clean-after-build ^
+            -DCMAKE_PREFIX_PATH="%QT_ROOT_DIR%" ^
+            -DNINJA_GUI=ON -DNINJA_CLI=ON -DBUILD_FETCH_DEM=ON ^
+            -DNINJAFOAM=OFF -DFIRELAB_PACKAGE=OFF -DBUILD_TESTING=OFF
+          if errorlevel 1 exit /b 1
+          cmake --build build --parallel 2
+          if errorlevel 1 exit /b 1
+          if not exist build\src\gui\WindNinja.exe exit /b 1
+          if not exist build\src\gui\QtWebEngineProcess.exe exit /b 1
+          set "WINDNINJA_DATA=%CD%\data"
+          build\src\cli\WindNinja_cli.exe --help
