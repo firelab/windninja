@@ -218,6 +218,13 @@ function connectMap(picker, clearWind, map) {
     if (!window.qt?.webChannelTransport) return;
     new QWebChannel(qt.webChannelTransport, channel => {
         const bridge = channel.objects.bridge;
+        function applyTheme() {
+            document.documentElement.classList.toggle('dark', bridge.darkMode);
+            map.setPaintProperty('paper', 'background-color', bridge.darkMode ? '#15212a' : '#e2e9ec');
+            map.fire('themechange');
+        }
+        bridge.darkModeChanged.connect(applyTheme);
+        applyTheme();
         bridge.runLabelsChanged.connect(picker.relabel);
         bridge.runsAvailable.connect(runs => {
             picker.replace(runs);
@@ -407,6 +414,10 @@ function startMap() {
     const spacing = element('spacing');
     const showLegend = element('showLegend');
     const legend = element('legend');
+    let currentLegend;
+    map.on('themechange', () => {
+        if (currentLegend?.rows.length) updateSpeedKey(currentLegend, units);
+    });
 
     function updateVectors() {
         const visible = vectors.checked;
@@ -449,6 +460,7 @@ function startMap() {
         vectors.disabled = showLegend.disabled = element('clearWind').disabled = true;
         updateVectors();
         setModel(null);
+        currentLegend = null;
         displayLegend(null);
         legend.hidden = true;
         updateFlow();
@@ -475,7 +487,8 @@ function startMap() {
             vectors.disabled = element('clearWind').disabled = false;
             updateVectors();
             const modelReady = setModel(file, next.legend);
-            showLegend.disabled = !displayLegend(next.legend, units);
+            currentLegend = next.legend;
+            showLegend.disabled = !displayLegend(currentLegend, units);
             showLegend.onchange();
             map.fire('windbounds', {bounds: field.bounds, preserveView: playback});
             await Promise.all([windReady, modelReady]);

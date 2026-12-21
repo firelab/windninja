@@ -28,6 +28,82 @@
  *****************************************************************************/
 
 #include "menuBar.h"
+#include <QApplication>
+#include <QSettings>
+#include <QSyntaxHighlighter>
+#include <QTextBlock>
+
+namespace
+{
+QPalette darkPalette()
+{
+    QPalette palette(QColor("#344651"));
+    palette.setColor(QPalette::Window, QColor("#202c35"));
+    palette.setColor(QPalette::Base, QColor("#15212a"));
+    palette.setColor(QPalette::AlternateBase, QColor("#253540"));
+    palette.setColor(QPalette::ToolTipBase, QColor("#293b46"));
+    palette.setColor(QPalette::ToolTipText, QColor("#edf5fa"));
+    palette.setColor(QPalette::Highlight, QColor("#196a7c"));
+    palette.setColor(QPalette::HighlightedText, Qt::white);
+    palette.setColor(QPalette::Link, QColor("#79d3ff"));
+    palette.setColor(QPalette::LinkVisited, QColor("#c3afff"));
+    palette.setColor(QPalette::PlaceholderText, QColor("#a0b5c1"));
+    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+    {
+        palette.setColor(role, QColor("#edf5fa"));
+        palette.setColor(QPalette::Disabled, role, QColor("#90a3af"));
+    }
+    return palette;
+}
+
+// The console stores explicit foreground colors. Highlight the existing text
+// without editing the document or losing the original colors on theme changes.
+class DarkConsole : public QSyntaxHighlighter
+{
+public:
+    using QSyntaxHighlighter::QSyntaxHighlighter;
+
+    void highlightBlock(const QString &text) override
+    {
+        const auto block = currentBlock();
+        if (text.isEmpty() || block.begin().atEnd()) return;
+        const auto color = block.begin().fragment().charFormat().foreground().color();
+        QColor ink("#edf5fa");
+        if (color == Qt::red) ink = QColor("#ff9797");
+        else if (color == Qt::blue) ink = QColor("#89caff");
+        else if (color == Qt::darkGreen) ink = QColor("#77d9a5");
+        else if (color == QColor(255, 140, 0)) ink = QColor("#ffc278");
+        setFormat(0, text.size(), ink);
+    }
+};
+
+void setupAppearance(Ui::MainWindow *ui, MapBridge *bridge)
+{
+    auto *window = ui->centralwidget->window();
+    auto *action = ui->optionsMenu->addAction(QApplication::translate("MenuBar", "&Dark mode"));
+    action->setCheckable(true);
+    auto *console = new DarkConsole(window);
+    const auto originalApp = QApplication::palette();
+    const auto originalWindow = window->palette();
+    const auto originalConsole = ui->consoleTextEdit->palette();
+    const auto originalLegend = ui->stationLegend->text();
+    const QString app = QStringLiteral("WindNinja-") + NINJA_VERSION_STRING;
+    QObject::connect(action, &QAction::toggled, window, [=](bool enabled) {
+        const auto palette = darkPalette();
+        QApplication::setPalette(enabled ? palette : originalApp);
+        // Designer sets explicit palettes on both of these widgets.
+        window->setPalette(enabled ? palette : originalWindow);
+        ui->consoleTextEdit->setPalette(enabled ? palette : originalConsole);
+        console->setDocument(enabled ? ui->consoleTextEdit->document() : nullptr);
+        ui->stationLegend->setText(enabled ? QString(originalLegend).replace("#1263bd", "#89caff")
+                                                                   .replace("#13804b", "#77d9a5")
+                                           : originalLegend);
+        bridge->setDarkMode(enabled);
+        QSettings(QSettings::UserScope, "Firelab", app).setValue("darkMode", enabled);
+    });
+    action->setChecked(QSettings(QSettings::UserScope, "Firelab", app).value("darkMode", false).toBool());
+}
+} // namespace
 
 MenuBar::MenuBar(Ui::MainWindow* ui, MapBridge *mapBridge, QObject* parent)
     : QObject(parent), mapBridge(mapBridge), ui(ui)
@@ -49,6 +125,8 @@ MenuBar::MenuBar(Ui::MainWindow* ui, MapBridge *mapBridge, QObject* parent)
     connect(ui->writeConsoleOutputAction, &QAction::triggered, this, &MenuBar::writeConsoleOutputActionTriggered);
 
     ui->optionsMenu->addAction(tr("Save map snapshot…"), this, &MenuBar::snapshotRequested);
+    ui->optionsMenu->addSeparator();
+    setupAppearance(ui, mapBridge);
 
     //connect(ui->resampleDataAction, &QAction::triggered, this, &MenuBar::resampleDataActionTriggered);
     connect(ui->writeBlankStationFileAction, &QAction::triggered, this, &MenuBar::writeBlankStationFileActionTriggered);

@@ -73,7 +73,7 @@ function speedRange(low, high, separator) {
     return start === end ? start : start + separator + end;
 }
 
-function windLegendSvg(rows, unit, recorded) {
+function windLegendSvg(rows, unit, recorded, dark = false) {
     const height = 32 + rows.length * 20 + (recorded ? 16 : 0);
     // Match decodeWind's head length (37% of the shaft) and angles (±2.5 radians).
     const arrow = 'M0 0H28M19.7 -6.2L28 0L19.7 6.2';
@@ -81,22 +81,27 @@ function windLegendSvg(rows, unit, recorded) {
         const label = speedRange(low, high, ' – ');
         return `<g transform="translate(10 ${37 + i * 20})">
             <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-                <path d="${arrow}" stroke="#132f42" stroke-opacity=".48" stroke-width="2.1"/>
+                <path d="${arrow}" stroke="${dark ? '#ffffff' : '#132f42'}" stroke-opacity=".48" stroke-width="2.1"/>
                 <path d="${arrow}" stroke="${color}" stroke-width="1.3"/>
             </g>
             <text x="125" y="4.2" text-anchor="end" font-size="12">${label}</text>
         </g>`;
     });
     return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="${height}"
-        viewBox="0 0 144 ${height}" font-family="DejaVu Sans, sans-serif" fill="#193747">
-        <rect width="144" height="${height}" fill="#fff" rx="7"/>
+        viewBox="0 0 144 ${height}" font-family="DejaVu Sans, sans-serif" fill="${dark ? '#edf5fa' : '#193747'}">
+        <rect width="144" height="${height}" fill="${dark ? '#202c35' : '#fff'}" rx="7"/>
         <text x="9" y="18" font-size="12" font-weight="bold">Wind speed</text>
-        ${unit ? `<rect x="96" y="5" width="40" height="17" rx="5" fill="#e0f2f1"/>
-        <text x="116" y="17" font-size="10" font-weight="bold" text-anchor="middle" fill="#126678">${unit}</text>` : ''}
-        <path d="M9 26H135" stroke="#d9e5e9"/>
+        ${unit ? `<rect x="96" y="5" width="40" height="17" rx="5" fill="${dark ? '#196a7c' : '#e0f2f1'}"/>
+        <text x="116" y="17" font-size="10" font-weight="bold" text-anchor="middle" fill="${dark ? '#edf5fa' : '#126678'}">${unit}</text>` : ''}
+        <path d="M9 26H135" stroke="${dark ? '#526976' : '#d9e5e9'}"/>
         ${items.join('')}
-        ${recorded ? `<text x="9" y="${height - 7}" fill="#536e7a" font-size="10">Values recorded in file</text>` : ''}
+        ${recorded ? `<text x="9" y="${height - 7}" fill="${dark ? '#bed0da' : '#536e7a'}" font-size="10">Values recorded in file</text>` : ''}
     </svg>`;
+}
+
+function updateSpeedKey(data, unit) {
+    const svg = windLegendSvg(data.rows, unit, data.recorded, document.documentElement.classList.contains('dark'));
+    element('speedKey').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 function displayLegend(data, unit) {
@@ -111,8 +116,7 @@ function displayLegend(data, unit) {
     key.hidden = !data?.rows.length;
     key.removeAttribute('src');
     if (!key.hidden) {
-        const svg = windLegendSvg(data.rows, unit, data.recorded);
-        key.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        updateSpeedKey(data, unit);
         key.alt = 'Wind speed ' + unit + ', ' + data.rows.map(row => speedRange(row.low, row.high, ' to ')).join(', ');
     }
     if (key.hidden) original.open = true;

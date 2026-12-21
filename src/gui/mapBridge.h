@@ -38,11 +38,20 @@
 class MapBridge : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool darkMode READ darkMode NOTIFY darkModeChanged)
     Q_PROPERTY(QVariantMap stationSetup READ stationSetup NOTIFY stationSetupChanged)
     Q_PROPERTY(QVariantMap setup READ setup NOTIFY setupChanged)
 
 public:
     MapBridge(QObject *parent = nullptr) : QObject(parent) {}
+
+    bool darkMode() const { return dark; }
+    void setDarkMode(bool enabled)
+    {
+        if (enabled == dark) return;
+        dark = enabled;
+        emit darkModeChanged();
+    }
 
     void setDemFile(const QString &path);
     Q_INVOKABLE void requestDem();
@@ -68,6 +77,7 @@ public:
     Q_INVOKABLE void selectDomain(double north, double south, double east, double west);
 
 signals:
+    void darkModeChanged();
     void runLabelsChanged(const QStringList &labels);
     void runsAvailable(const QVariantList &runs);
     void demReady(const QVariantMap &image);
@@ -87,6 +97,7 @@ private:
     QString demPath;
     int demRevision = 0;
     bool previewRequested = false;
+    bool dark = false;
 };
 
 #endif // BRIDGE_H
