@@ -2365,17 +2365,10 @@ p, li { white-space: pre-wrap; }
                    <property name="text">
                     <string>Select wx stations from map</string>
                    </property>
+                   <property name="toolTip">
+                    <string>Click a station or its ID to select or deselect it. Draw a rectangle to select several stations. Solve downloads and checks observations.</string>
+                   </property>
                    <property name="checkable">
-                    <bool>true</bool>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QLabel" name="stationHelp">
-                   <property name="text">
-                    <string>Click any station on the map or draw a rectangle to select several stations. Solve downloads and checks observations.</string>
-                   </property>
-                   <property name="wordWrap">
                     <bool>true</bool>
                    </property>
                   </widget>

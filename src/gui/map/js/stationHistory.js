@@ -1,0 +1,111 @@
+'use strict';
+
+const stationCharts = [
+    {key: 'wind_speed', label: 'Wind speed', unit: 'm/s', color: '#1263bd'},
+    {key: 'wind_gust', label: 'Wind gust', unit: 'm/s', color: '#7044ae'},
+    {key: 'wind_direction', label: 'Wind direction', unit: '°', max: 360, color: '#156c77'},
+    {key: 'relative_humidity', label: 'RH', unit: '%', max: 100, color: '#13804b'},
+    {key: 'air_temp', label: 'Temperature', unit: '°C', color: '#bc451c'},
+    {key: 'precip_intervals', label: 'Precip per interval', unit: 'mm', color: '#236b98'}
+];
+
+const stationDay = 24 * 60 * 60 * 1000;
+
+function stationPoints(observations, chart, end) {
+    // Synoptic aligns each sensor array with date_time. Prefer the primary
+    // sensor and use another set only if the first has no usable readings.
+    const keys = Object.keys(observations).filter(k => k.startsWith(chart.key + '_set_')).sort();
+    for (const key of keys) {
+        const values = observations[key];
+        if (!Array.isArray(values)) continue;
+        const points = [];
+        values.forEach((value, i) => {
+            if (!Number.isFinite(value) || value === -9999) return;
+            if (chart.key !== 'air_temp' && value < 0) return;
+            if (chart.max && value > chart.max) return;
+            const time = Date.parse(observations.date_time?.[i]);
+            if (time >= end - stationDay && time <= end) points.push({time, value});
+        });
+        if (points.length) return points;
+    }
+    return [];
+}
+
+function stationScatter(chart, points, end) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 196 100');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', chart.label + ' (' + chart.unit + '), ' + points.length + ' readings');
+    function draw(tag, attrs, text, parent = svg) {
+        const node = document.createElementNS(svg.namespaceURI, tag);
+        for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+        if (text != null) node.textContent = text;
+        parent.appendChild(node);
+        return node;
+    }
+    draw('text', {x: 4, y: 13, fill: chart.color, 'font-weight': 600}, chart.label + ' (' + chart.unit + ')');
+    if (!points.length) {
+        draw('text', {x: 98, y: 55, 'text-anchor': 'middle'}, 'No readings');
+        return svg;
+    }
+    const values = points.map(p => p.value);
+    const low = chart.key === 'air_temp' ? Math.floor(Math.min(...values)) - 1 : 0;
+    const high = chart.max || Math.max(low + 1, Math.ceil(Math.max(...values)));
+    for (const [y, label] of [[24, high], [78, low]]) {
+        draw('line', {x1: 32, x2: 184, y1: y, y2: y, stroke: '#cedce2'});
+        draw('text', {x: 27, y: y + 4, 'text-anchor': 'end'}, label);
+    }
+    for (const [x, label] of [[32, '−24h'], [108, '−12h'], [184, 'Now']]) {
+        draw('line', {x1: x, x2: x, y1: 24, y2: 78, stroke: '#e3ebef'});
+        draw('text', {x, y: 94, 'text-anchor': 'middle'}, label);
+    }
+    for (const {time, value} of points) {
+        const cx = 184 - 152 * (end - time) / stationDay;
+        const cy = 78 - 54 * (value - low) / (high - low);
+        const dot = draw('circle', {cx, cy, r: points.length > 100 ? 1.6 : 2.4, fill: chart.color});
+        const utc = new Date(time).toISOString().slice(0, 16).replace('T', ' ');
+        draw('title', {}, utc + ' UTC · ' + value + ' ' + chart.unit, dot);
+    }
+    return svg;
+}
+
+async function showStationHistory(map, popup, coordinates, station) {
+    const panel = document.createElement('div');
+    panel.className = 'station-history';
+    const title = document.createElement('strong');
+    title.textContent = [station.name, station.id].filter(Boolean).join(' · ');
+    const metadata = document.createElement('div');
+    metadata.textContent = [station.state, station.elevation != null ? station.elevation + ' ft' : '',
+        station.status].filter(Boolean).join(' · ');
+    const message = document.createElement('div');
+    message.setAttribute('role', 'status');
+    message.textContent = 'Loading the last 24 hours…';
+    const grid = document.createElement('div');
+    grid.className = 'station-charts';
+    panel.append(title, metadata, message, grid);
+    popup.remove();
+    popup.setLngLat(coordinates).setDOMContent(panel).addTo(map);
+    const controller = new AbortController();
+    popup.once('close', () => controller.abort());
+    try {
+        const response = await fetch(stationHistoryUrl(station.id), {signal: controller.signal});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        const code = Number(data.SUMMARY?.RESPONSE_CODE);
+        if (code && code !== 1 && code !== 2) throw new Error();
+        const observations = data.STATION?.[0]?.OBSERVATIONS || {};
+        const end = Date.now();
+        const series = stationCharts.map(chart => stationPoints(observations, chart, end));
+        if (!series.some(points => points.length)) {
+            message.textContent = 'No readings in the last 24 hours.';
+            return;
+        }
+        message.textContent = 'Last 24 hours · Hover over a point for its UTC time and value';
+        stationCharts.forEach((chart, i) => grid.appendChild(stationScatter(chart, series[i], end)));
+        // Recalculate the popup anchor once the charts have a height.
+        popup.setLngLat(coordinates);
+    } catch (error) {
+        if (!controller.signal.aborted) message.textContent = 'Could not load observations. Click the station to retry.';
+    }
+}

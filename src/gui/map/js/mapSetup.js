@@ -149,10 +149,22 @@ function setupMapInputs(map, bridge) {
 function setupStationLayer(map, empty, bridge) {
     const toggle = element('stations');
     const status = element('stationStatus');
-    const popup = new maplibregl.Popup();
+    const popup = new maplibregl.Popup({maxWidth: 'min(440px, 90vw)', offset: 10});
     let config = {}, manual = toggle.checked, request, timer, loadedUrl, reported;
     let stations = [], candidates = [];
     map.addSource('stations', {type: 'geojson', data: empty});
+    // Keep markers above labels so a click on a dot always targets that station.
+    const stationLayers = ['stations', 'station-labels'];
+    map.addLayer({id: 'station-labels', type: 'symbol', source: 'stations', minzoom: 8,
+        layout: {
+            'text-field': ['get', 'id'],
+            'text-size': 13,
+            'text-variable-anchor': ['right', 'left', 'bottom', 'top'],
+            'text-radial-offset': 0.85,
+            'text-padding': 4,
+            'symbol-sort-key': ['case', ['get', 'selected'], 0, 1]
+        },
+        paint: {'text-color': '#172d3b', 'text-halo-color': '#ffffff', 'text-halo-width': 2}});
     map.addLayer({id: 'stations', type: 'circle', source: 'stations',
         paint: {'circle-radius': 6, 'circle-stroke-width': 1.5, 'circle-stroke-color': 'white',
             'circle-color': ['get', 'color']}});
@@ -166,7 +178,7 @@ function setupStationLayer(map, empty, bridge) {
             const coordinates = [Number(s.LONGITUDE), Number(s.LATITUDE)];
             if (!s.STID || !coordinates.every(Number.isFinite)) continue;
             const p = {id: s.STID, name: s.NAME, elevation: s.ELEVATION, state: s.STATE,
-                status: s.STATUS, color: '#1263bd'};
+                status: s.STATUS, selected: false, color: '#1263bd'};
             if (config.active) {
                 p.selected = selected.has(p.id);
                 if (p.selected) p.color = '#13804b';
@@ -213,7 +225,8 @@ function setupStationLayer(map, empty, bridge) {
         clearTimeout(timer);
         request?.abort();
         const visible = toggle.checked && !document.hidden;
-        map.setLayoutProperty('stations', 'visibility', visible ? 'visible' : 'none');
+        for (const id of stationLayers)
+            map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
         if (!visible) {
             popup.remove();
             status.textContent = '';
@@ -244,22 +257,13 @@ function setupStationLayer(map, empty, bridge) {
     bridge.stationSetupChanged.connect(syncStations);
     syncStations();
 
-    map.on('click', 'stations', event => {
+    map.on('click', stationLayers, event => {
         const {properties: p, geometry} = event.features[0];
-        const panel = document.createElement('div');
-        panel.textContent = [p.name, p.id, p.state, p.elevation != null ? p.elevation + ' ft' : '',
-            p.status].filter(Boolean).join(' · ');
-        if (config.active && !config.rectangle) {
-            const button = document.createElement('button');
-            button.textContent = p.selected ? 'Deselect station' : 'Select station';
-            button.style.display = 'block';
-            button.onclick = () => {
-                bridge.chooseStations(config.revision, [p.id], false);
-                popup.remove();
-            };
-            panel.appendChild(button);
+        if (config.active) {
+            if (!config.rectangle) bridge.chooseStations(config.revision, [p.id], false);
+            return;
         }
-        popup.setLngLat(geometry.coordinates.slice(0, 2)).setDOMContent(panel).addTo(map);
+        showStationHistory(map, popup, geometry.coordinates.slice(0, 2), p);
     });
     return ([west, south, east, north]) => {
         const ids = candidates.filter(({coordinates: [x, y]}) =>

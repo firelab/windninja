@@ -78,6 +78,14 @@
                              color: #126678; cursor: pointer; font-size: 12px; }
     #message { flex: 1; overflow-wrap: anywhere; }
     #message.error { color: #a52320; }
+    .station-history { width: min(410px, 80vw); max-height: 55vh; overflow: auto;
+                       font: 12px/1.45 system-ui, sans-serif; color: #48616f; }
+    .station-history strong { display: block; padding-right: 18px; color: #183947; font-size: 14px; }
+    .station-history [role=status] { margin-top: 6px; }
+    .station-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .station-charts svg { width: 100%; background: #f5f9fb; border-radius: 5px; fill: #48616f; font-size: 11px; }
+    .station-charts circle:hover { stroke: #183947; stroke-width: 1.5; }
+    @media (max-width: 430px) { .station-charts { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -202,6 +210,7 @@
 <script src="js/windFlow.js"></script>
 <script src="js/basemaps.js"></script>
 <script src="js/stationUrl.js"></script>
+<script src="js/stationHistory.js"></script>
 <script src="js/mapSetup.js"></script>
 <script src="js/windLegend.js"></script>
 <script src="js/windPreview.js"></script>

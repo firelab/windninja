@@ -39,6 +39,7 @@
         <file alias="map/vendor/flatgeobuf-geojson.min.js">src/gui/map/leaflet/flatGeoBuf/flatgeobuf-geojson.min.js</file>
         <file alias="map/index.html">src/gui/map/preview.html</file>
         <file alias="map/js/stationUrl.js">src/gui/map/js/stationUrl.js</file>
+        <file alias="map/js/stationHistory.js">src/gui/map/js/stationHistory.js</file>
         <file alias="map/js/mapSetup.js">src/gui/map/js/mapSetup.js</file>
         <file alias="map/js/windLegend.js">src/gui/map/js/windLegend.js</file>
         <file alias="map/js/windPreview.js">src/gui/map/js/windPreview.js</file>
