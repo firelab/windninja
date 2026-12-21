@@ -101,7 +101,7 @@ void setupAppearance(Ui::MainWindow *ui, MapBridge *bridge)
         bridge->setDarkMode(enabled);
         QSettings(QSettings::UserScope, "Firelab", app).setValue("darkMode", enabled);
     });
-    action->setChecked(QSettings(QSettings::UserScope, "Firelab", app).value("darkMode", false).toBool());
+    action->setChecked(QSettings(QSettings::UserScope, "Firelab", app).value("darkMode", true).toBool());
 }
 } // namespace
 

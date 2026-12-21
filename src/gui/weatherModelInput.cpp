@@ -28,6 +28,7 @@
  *****************************************************************************/
 
 #include "weatherModelInput.h"
+#include <tuple>
 
 WeatherModelInput::WeatherModelInput(Ui::MainWindow* ui, QObject* parent)
     : QObject(parent),
@@ -164,156 +165,123 @@ void WeatherModelInput::initNinjaTools()
     }
 }
 
+namespace
+{
+// The download API returns only a status. Compare the requested model's
+// timestamped files so a newer forecast on disk cannot supersede a pastcast.
+using ModelFiles = QMap<QString, std::tuple<QDateTime, QDateTime, qint64>>;
+
+ModelFiles modelFiles(const QDir &directory)
+{
+    ModelFiles files;
+    const auto cycles = directory.entryList({"20??????T????"}, QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const auto &cycle : cycles)
+    {
+        const QDir folder(directory.filePath(cycle));
+        for (const auto &suffix : {".zip", ".nc"})
+        {
+            const QFileInfo file(folder, cycle + suffix);
+            if (file.isFile() && file.size() > 0)
+                files.insert(file.absoluteFilePath(), {file.lastModified(), file.metadataChangeTime(), file.size()});
+        }
+    }
+    return files;
+}
+
+struct ModelDownload
+{
+    NinjaErr status;
+    QString path;
+};
+} // namespace
+
 void WeatherModelInput::weatherModelDownloadButtonClicked()
 {
-    emit writeToConsoleSignal("Downloading weather model data...");
-
-    progress = new QProgressDialog("Downloading Forecast Data...", QString(), 0, 0, ui->centralwidget);
-    progress->setWindowModality(Qt::WindowModal);
-    progress->setCancelButton(nullptr);
-    progress->setMinimumDuration(0);
-    progress->setAutoClose(true);
-    progress->show();
-
-    int hours = ui->weatherModelSpinBox->value();
-
-    futureWatcher = new QFutureWatcher<int>(this);
-    QFuture<int> future;
-
-    if (ui->weatherModelComboBox->currentText().contains("PASTCAST"))
+    const QString model = ui->weatherModelComboBox->currentText();
+    const QString dem = ui->elevationInputFileLineEdit->property("fullpath").toString();
+    const QByteArray zone = ui->timeZoneComboBox->currentText().toUtf8();
+    const int hours = ui->weatherModelSpinBox->value();
+    const bool pastcast = model.contains("PASTCAST");
+    const auto start = ui->pastcastStartDateTimeEdit->dateTime();
+    const auto end = ui->pastcastEndDateTimeEdit->dateTime();
+    if (pastcast && start.daysTo(end) > 14)
     {
-        progress->setLabelText("Downloading Pastcast Data...");
-
-        QDateTime start = ui->pastcastStartDateTimeEdit->dateTime();
-        QDateTime end   = ui->pastcastEndDateTimeEdit->dateTime();
-
-        if(start.daysTo(end) > 14)
-        {
-            qCritical() << "Invalid Range: The time range cannot exceed 14 days.";
-            comMessageHandler("Invalid Range: The time range cannot exceed 14 days.", this);
-            return;
-        }
-
-        future = QtConcurrent::run(
-            &WeatherModelInput::fetchPastcastWeather,
-            this,
-            ninjaTools,
-            ui->weatherModelComboBox->currentText(),
-            ui->elevationInputFileLineEdit->property("fullpath").toString(),
-            ui->timeZoneComboBox->currentText(),
-            start.date().year(), start.date().month(), start.date().day(), start.time().hour(),
-            end.date().year(),   end.date().month(),   end.date().day(),   end.time().hour());
-    }
-    else
-    {
-        future = QtConcurrent::run(
-            &WeatherModelInput::fetchForecastWeather,
-            this,
-            ninjaTools,
-            ui->weatherModelComboBox->currentText(),
-            ui->elevationInputFileLineEdit->property("fullpath").toString(),
-            ui->timeZoneComboBox->currentText(),
-            hours);
-    }
-
-    futureWatcher->setFuture(future);
-
-    connect(futureWatcher, &QFutureWatcher<int>::finished,
-            this, &WeatherModelInput::weatherModelDownloadFinished);
-    connect(progress, &QProgressDialog::canceled, this, &WeatherModelInput::weatherModelDownloadFinished);
-}
-
-int WeatherModelInput::fetchForecastWeather(
-    NinjaToolsH* ninjaTools,
-    const QString& modelIdentifierStr,
-    const QString& demFileStr,
-    const QString& timeZoneStr,
-    int hours)
-{
-    QByteArray modelIdentifierTemp = modelIdentifierStr.toUtf8();
-    QByteArray demFileTemp = demFileStr.toUtf8();
-    QByteArray timeZoneTemp = timeZoneStr.toUtf8();
-
-    const char* modelIdentifier = modelIdentifierTemp.constData();
-    const char* demFile = demFileTemp.constData();
-    const char* timeZone = timeZoneTemp.constData();
-
-    NinjaErr ninjaErr = NinjaFetchWeatherData(ninjaTools, modelIdentifier, demFile, timeZone, hours);
-    if(ninjaErr != NINJA_SUCCESS)
-    {
-        qDebug() << "NinjaFetchWeatherData: ninjaErr =" << ninjaErr;
-    }
-
-    return ninjaErr;
-}
-
-int WeatherModelInput::fetchPastcastWeather(
-    NinjaToolsH* ninjaTools,
-    const QString& modelIdentifierStr,
-    const QString& demFileStr,
-    const QString& timeZoneStr,
-    int startYear, int startMonth, int startDay, int startHour,
-    int endYear, int endMonth, int endDay, int endHour)
-{
-    QByteArray modelIdentifierTemp = modelIdentifierStr.toUtf8();
-    QByteArray demFileTemp = demFileStr.toUtf8();
-    QByteArray timeZoneTemp = timeZoneStr.toUtf8();
-
-    const char* modelIdentifier = modelIdentifierTemp.constData();
-    const char* demFile = demFileTemp.constData();
-    const char* timeZone = timeZoneTemp.constData();
-
-    NinjaErr ninjaErr = NinjaFetchArchiveWeatherData(
-        ninjaTools, modelIdentifier, demFile, timeZone,
-        startYear, startMonth, startDay, startHour,
-        endYear, endMonth, endDay, endHour
-    );
-    if (ninjaErr != NINJA_SUCCESS)
-    {
-        qDebug() << "NinjaFetchArchiveWeatherData: ninjaErr =" << ninjaErr;
-    }
-
-    return ninjaErr;
-}
-
-void WeatherModelInput::weatherModelDownloadFinished()
-{
-    if(!futureWatcher)
-    {
+        QMessageBox::warning(ui->centralwidget, tr("Invalid range"), tr("The time range cannot exceed 14 days."));
         return;
     }
 
-    if(progress && progress->wasCanceled())
-    {
-        futureWatcher->waitForFinished();
-    }
-    else
-    {
-        // get the return value of the QtConcurrent::run() function
-        int result = futureWatcher->future().result();
+    emit writeToConsoleSignal("Downloading weather model data...");
+    progress = new QProgressDialog(pastcast ? tr("Downloading Pastcast Data...") : tr("Downloading Forecast Data..."),
+                                   QString(), 0, 0, ui->centralwidget);
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    progress->show();
 
-        if(result == NINJA_SUCCESS)
+    auto *watcher = new QFutureWatcher<ModelDownload>(this);
+    connect(progress, &QProgressDialog::canceled, watcher, &QFutureWatcher<ModelDownload>::waitForFinished);
+    connect(watcher, &QFutureWatcher<ModelDownload>::finished, this, [this, watcher, dem]() {
+        watcher->deleteLater();
+        if (progress->wasCanceled())
         {
-            emit writeToConsoleSignal("Finished downloading weather model data.", Qt::darkGreen);
-
-            if (progress)
-            {
-                progress->close();
-                progress->deleteLater();
-                progress = nullptr;
-            }
-        } else
+            progress->deleteLater();
+            progress = nullptr;
+            return;
+        }
+        const auto result = watcher->result();
+        if (result.status != NINJA_SUCCESS)
         {
             emit writeToConsoleSignal("Failed to download weather model data.");
+            return;
         }
+        progress->hide();
+        progress->deleteLater();
+        progress = nullptr;
+        emit writeToConsoleSignal("Finished downloading weather model data.", Qt::darkGreen);
+        if (dem == ui->elevationInputFileLineEdit->property("fullpath").toString())
+            selectDownloadedModel(result.path);
+    });
 
-        // delete the futureWatcher every time, whether success or failure
-        if (futureWatcher)
+    watcher->setFuture(QtConcurrent::run([=, tools = ninjaTools]() -> ModelDownload {
+        const QFileInfo elevation(dem);
+        const QDir directory(elevation.dir().filePath(model + "-" + elevation.completeBaseName()));
+        const auto before = modelFiles(directory);
+        const NinjaErr status = pastcast
+            ? NinjaFetchArchiveWeatherData(tools, model.toUtf8().constData(), dem.toUtf8().constData(), zone.constData(),
+                                           start.date().year(), start.date().month(), start.date().day(), start.time().hour(),
+                                           end.date().year(), end.date().month(), end.date().day(), end.time().hour())
+            : NinjaFetchWeatherData(tools, model.toUtf8().constData(), dem.toUtf8().constData(), zone.constData(), hours);
+        if (status != NINJA_SUCCESS) return {status, {}};
+
+        const auto after = modelFiles(directory);
+        QString path;
+        for (auto it = after.cbegin(); it != after.cend(); ++it)
         {
-            futureWatcher->deleteLater();
-            futureWatcher = nullptr;
+            if (before.value(it.key()) == it.value()) continue;
+            if (!path.isEmpty()) return {status, {}}; // Multiple changes are ambiguous.
+            path = it.key();
         }
+        return {status, path};
+    }));
+}
+
+void WeatherModelInput::selectDownloadedModel(const QString &path)
+{
+    auto *view = ui->weatherModelFileTreeView;
+    const auto index = path.isEmpty() ? QModelIndex() : fileModel->index(path);
+    // A re-download may replace the currently selected file. Force the same
+    // selectionChanged path as a manual click to reload its timesteps.
+    view->selectionModel()->clear();
+    if (!index.isValid())
+    {
+        timeModel->clear();
+        emit writeToConsoleSignal(tr("Could not identify a unique download. Select the weather model file manually."), Qt::red);
+        return;
     }
+    view->expand(index.parent().parent());
+    view->expand(index.parent());
+    view->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    view->scrollTo(index, QAbstractItemView::PositionAtCenter);
 }
 
 void WeatherModelInput::weatherModelComboBoxCurrentIndexChanged(int index)
@@ -379,7 +347,7 @@ void WeatherModelInput::updateTreeView()
     QStringList filters;
     for(int i = 0; i < ui->weatherModelComboBox->count(); i++)
     {
-        filters << ui->weatherModelComboBox->itemText(i) + "-" + demFileInfo.baseName();
+        filters << ui->weatherModelComboBox->itemText(i) + "-" + demFileInfo.completeBaseName();
     }
     filters << "20??????T????";
     filters << "20??????T????.zip";
