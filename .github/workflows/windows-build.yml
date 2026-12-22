@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
+    env:
+      LLVM_VERSION: 19.1.7
     steps:
       - uses: actions/checkout@v6
 
@@ -47,6 +49,39 @@ jobs:
           restore-keys: |
             vcpkg-x64-windows-${{ steps.vcpkg.outputs.toolset }}-
 
+      - name: Cache upstream LLVM OpenMP
+        id: libomp
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/libomp
+          key: libomp-x64-windows-${{ steps.vcpkg.outputs.toolset }}-${{ env.LLVM_VERSION }}-v1
+
+      - uses: actions/checkout@v6
+        if: steps.libomp.outputs.cache-hit != 'true'
+        with:
+          repository: llvm/llvm-project
+          ref: llvmorg-${{ env.LLVM_VERSION }}
+          path: llvm-project
+          sparse-checkout: |
+            cmake
+            openmp
+            llvm/cmake
+
+      - name: Build upstream LLVM OpenMP
+        if: steps.libomp.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cmake -S llvm-project/openmp -B omp-build -G Ninja ^
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="%RUNNER_TEMP%\libomp" ^
+            -DOPENMP_MSVC_NAME_SCHEME=OFF -DOPENMP_ENABLE_LIBOMPTARGET=OFF ^
+            -DOPENMP_ENABLE_OMPT_TOOLS=OFF
+          if errorlevel 1 exit /b 1
+          cmake --build omp-build --target install --parallel 2
+          if errorlevel 1 exit /b 1
+          copy llvm-project\openmp\LICENSE.TXT "%RUNNER_TEMP%\libomp\LICENSE.TXT"
+
       - name: Install Qt for MSVC
         uses: jurplel/install-qt-action@v4
         with:
@@ -62,6 +97,7 @@ jobs:
           if errorlevel 1 exit /b 1
           cmake -S . -B build -G Ninja ^
             -DCMAKE_BUILD_TYPE=Release ^
+            -DWINDNINJA_LIBOMP_ROOT="%RUNNER_TEMP%\libomp" ^
             -DCMAKE_TOOLCHAIN_FILE="%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake" ^
             -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALL_OPTIONS=--clean-after-build ^
             -DCMAKE_PREFIX_PATH="%QT_ROOT_DIR%" ^
@@ -72,6 +108,13 @@ jobs:
           if errorlevel 1 exit /b 1
           if not exist build\src\gui\WindNinja.exe exit /b 1
           if not exist build\src\gui\QtWebEngineProcess.exe exit /b 1
+          for %%F in (build\src\gui\WindNinja.exe build\src\cli\WindNinja_cli.exe) do (
+            dumpbin /dependents %%F > imports.txt
+            type imports.txt
+            findstr /i /c:"libomp.dll" imports.txt >nul || exit /b 1
+            findstr /i "libomp140 vcomp140" imports.txt >nul && exit /b 1
+          )
+          set "PATH=%RUNNER_TEMP%\libomp\bin;%PATH%"
           set "WINDNINJA_DATA=%CD%\data"
           build\src\cli\WindNinja_cli.exe --help
 
@@ -113,8 +156,55 @@ jobs:
           if ($setup.ExitCode) { throw "Installer exited with $($setup.ExitCode)" }
           foreach ($file in 'bin\WindNinja.exe', 'bin\QtWebEngineProcess.exe',
                    'bin\platforms\qwindows.dll', 'bin\resources\icudtl.dat',
-                   'bin\vcomp140.dll', 'share\windninja\date_time_zonespec.csv',
+                   'bin\libomp.dll', 'share\windninja\licenses\llvm-openmp\LICENSE.TXT', 'share\windninja\date_time_zonespec.csv',
                    'share\windninja\proj-data\data\proj.db') {
             if (!(Test-Path "$root\$file")) { throw "Missing installed file: $file" }
           }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           & "$root\bin\WindNinja_cli.exe" --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Compare installed solver output with one and two threads
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP\WindNinja"
+          $examples = "$root\etc\windninja\example-files"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($threads in 1, 2) {
+            $out = New-Item -ItemType Directory "$env:RUNNER_TEMP\wind-$threads"
+            $cfg = "$out\run.cfg"
+            Get-Content "$examples\cli_domainAverage.cfg" |
+              Where-Object { $_ -notmatch '^write_(goog|shapefile|farsite)' } |
+              ForEach-Object {
+                $_ -replace '^num_threads .*', "num_threads = $threads" -replace '^elevation_file .*', "elevation_file = $examples\missoula_valley.tif"
+              } | Set-Content $cfg
+            Add-Content $cfg "output_path = $out"
+            & "$root\bin\WindNinja_cli.exe" $cfg
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          foreach ($field in 'vel', 'ang') {
+            $one = Get-FileHash "$env:RUNNER_TEMP\wind-1\*_$field.asc"
+            $two = Get-FileHash "$env:RUNNER_TEMP\wind-2\*_$field.asc"
+            if (!$one -or $one.Hash -ne $two.Hash) { throw "Different or missing $field grids" }
+          }
+
+      - name: Launch installed GUI without developer tools on PATH
+        shell: pwsh
+        run: |
+          $bin = "$env:RUNNER_TEMP\WindNinja\bin"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $gui = Start-Process "$bin\WindNinja.exe" -WorkingDirectory $bin -PassThru
+          try {
+            # Allow the splash screen to close before checking the main window.
+            if ($gui.WaitForExit(10000)) { throw "GUI exited with $($gui.ExitCode)" }
+            $gui.Refresh()
+            if ($gui.MainWindowHandle -eq [IntPtr]::Zero -or !$gui.Responding) {
+              throw 'No responsive WindNinja window'
+            }
+            $modules = $gui.Modules.FileName
+            if ($modules -notcontains "$bin\libomp.dll" -or ($modules -match '\\(libomp140.*|vcomp140)\.dll$')) {
+              throw 'GUI did not load the packaged LLVM OpenMP runtime exclusively'
+            }
+          } finally {
+            if (!$gui.HasExited) { $gui.Kill() }
+          }

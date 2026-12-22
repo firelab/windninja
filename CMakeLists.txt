@@ -295,24 +295,33 @@ option(OPENMP_SUPPORT "Build with OpenMP support" ON)
 
 if(OPENMP_SUPPORT)
     if(MSVC)
-        # Use the LLVM OpenMP runtime with MSVC
-        find_library(OpenMP_libomp_LIBRARY
-            NAMES libomp omp
-        )
-
-        if(OpenMP_libomp_LIBRARY)
-            add_library(OpenMP::OpenMP_CXX UNKNOWN IMPORTED)
-
-            set_target_properties(OpenMP::OpenMP_CXX PROPERTIES
-                IMPORTED_LOCATION "${OpenMP_libomp_LIBRARY}"
-                INTERFACE_COMPILE_OPTIONS "/openmp:llvm"
-            )
-
-            set(OPENMP_FOUND TRUE)
-            message(STATUS "Using LLVM OpenMP: ${OpenMP_libomp_LIBRARY}")
+        set(WINDNINJA_LIBOMP_ROOT "" CACHE PATH "Install prefix of upstream LLVM OpenMP")
+        if(WINDNINJA_LIBOMP_ROOT)
+            # Link the import library built with the DLL we ship. Never search
+            # Visual Studio's library directories for a packaged runtime.
+            set(omp_lib "${WINDNINJA_LIBOMP_ROOT}/lib/libomp.lib")
+            set(omp_dll "${WINDNINJA_LIBOMP_ROOT}/bin/libomp.dll")
+            if(NOT EXISTS "${omp_lib}" OR NOT EXISTS "${omp_dll}")
+                message(FATAL_ERROR "Incomplete upstream LLVM runtime in ${WINDNINJA_LIBOMP_ROOT}")
+            endif()
+            install(FILES "${omp_dll}" DESTINATION bin COMPONENT apps)
+            install(FILES "${WINDNINJA_LIBOMP_ROOT}/LICENSE.TXT"
+                    DESTINATION share/windninja/licenses/llvm-openmp COMPONENT apps)
         else()
-            message(FATAL_ERROR "LLVM OpenMP runtime (libomp) not found")
+            find_library(OpenMP_libomp_LIBRARY NAMES libomp omp)
+            set(omp_lib "${OpenMP_libomp_LIBRARY}")
+            if(NOT omp_lib)
+                message(FATAL_ERROR "LLVM OpenMP runtime (libomp) not found")
+            endif()
         endif()
+        add_library(OpenMP::OpenMP_CXX UNKNOWN IMPORTED)
+        set_target_properties(OpenMP::OpenMP_CXX PROPERTIES
+            IMPORTED_LOCATION "${omp_lib}"
+            INTERFACE_COMPILE_OPTIONS "/openmp:llvm"
+        )
+        set(OpenMP_CXX_FOUND TRUE)
+        set(OpenMP_FOUND TRUE)
+        message(STATUS "Using LLVM OpenMP: ${omp_lib}")
     else()
         find_package(OpenMP REQUIRED COMPONENTS CXX)
     endif()
@@ -619,9 +628,6 @@ if(WIN32)
         install(DIRECTORY "${FOAM_MINGW_PATH}/etc" DESTINATION bin)
         install(DIRECTORY "${FOAM_MINGW_PATH}/platforms" DESTINATION bin)
     endif(NINJAFOAM)
-
-    # Let InstallRequiredSystemLibraries locate the matching MSVC OpenMP runtime.
-    set(CMAKE_INSTALL_OPENMP_LIBRARIES ON)
 endif(WIN32)
 
 set(ZIPFILES "")
