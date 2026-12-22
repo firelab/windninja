@@ -105,6 +105,16 @@ jobs:
           Invoke-WebRequest "$base/COPYING" -OutFile "$foam\COPYING"
           "https://github.com/firelab/OpenFOAM-2.2.x/tree/$env:OPENFOAM_REV" | Set-Content "$foam\SOURCE.txt"
 
+      - name: Fetch the x64 VC++ 2010 runtime required by OpenFOAM MPI
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\vcredist_x64.exe"
+          Invoke-WebRequest 'https://download.microsoft.com/download/1/6/5/165255e7-1014-4d0a-b094-b6a430a6bffc/vcredist_x64.exe' -OutFile $exe
+          $signature = Get-AuthenticodeSignature $exe
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') {
+            throw 'Invalid Microsoft redistributable signature'
+          }
+
       - name: Build the x64 Release GUI and CLI
         shell: cmd
         run: |
@@ -117,6 +127,7 @@ jobs:
             -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALL_OPTIONS=--clean-after-build ^
             -DCMAKE_PREFIX_PATH="%QT_ROOT_DIR%" ^
             -DNINJA_GUI=ON -DNINJA_CLI=ON -DBUILD_FETCH_DEM=ON ^
+            -DOPENFOAM_VC10_REDIST="%RUNNER_TEMP%\vcredist_x64.exe" ^
             -DFOAM_MINGW_PATH="%RUNNER_TEMP%\OpenFOAM-2.2.x" ^
             -DNINJAFOAM=ON -DFIRELAB_PACKAGE=OFF -DBUILD_TESTING=OFF
           if errorlevel 1 exit /b 1

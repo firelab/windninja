@@ -35,3 +35,8 @@ together when changing the distribution. For local builds, set
 `NINJAFOAM=ON` and point `FOAM_MINGW_PATH` at the extracted directory
 containing `etc` and `platforms`. The installer uses these paths relative to
 WindNinja.exe. No system-wide OpenFOAM installation is needed.
+
+The bundled MPI library also requires the x64 Visual C++ 2010 SP1 runtime,
+even for serial runs. CI passes the signed [Microsoft redistributable](https://www.microsoft.com/en-us/download/details.aspx?id=26999)
+as `OPENFOAM_VC10_REDIST`. NSIS installs it if the native runtime is absent.
+Local packagers who omit that option must provide this prerequisite separately.

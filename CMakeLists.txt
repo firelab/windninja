@@ -653,6 +653,34 @@ set(CPACK_VERSION_MINOR ${VER_MIN})
 set(CPACK_VERSION_PATCH ${VER_PATCH})
 set(CPACK_PACKAGE_VERSION ${WINDNINJA_VERSION})
 
+if(WIN32 AND NINJAFOAM AND FOAM_MINGW_PATH)
+    set(OPENFOAM_VC10_REDIST "" CACHE FILEPATH "Microsoft VC++ 2010 SP1 x64 redistributable")
+    if(OPENFOAM_VC10_REDIST)
+        file(SHA256 "${OPENFOAM_VC10_REDIST}" vc10_hash)
+        if(NOT vc10_hash STREQUAL "f3b7a76d84d23f91957aa18456a14b4e90609e4ce8194c5653384ed38dada6f3")
+            message(FATAL_ERROR "Unexpected VC++ 2010 SP1 x64 redistributable checksum")
+        endif()
+        # The 32-bit NSIS installer must check the native 64-bit system directory.
+        # Even serial OpenFOAM loads msmpi64.dll, which imports MSVCR100.dll.
+        set(CPACK_NSIS_EXTRA_PREINSTALL_COMMANDS "
+            IfFileExists '$WINDIR\\\\Sysnative\\\\msvcr100.dll' vc10_done
+            InitPluginsDir
+            File /oname=$PLUGINSDIR\\\\vcredist_x64.exe '${OPENFOAM_VC10_REDIST}'
+            DetailPrint 'Installing Microsoft Visual C++ 2010 SP1 x64 runtime'
+            ClearErrors
+            ExecWait '\\\"$PLUGINSDIR\\\\vcredist_x64.exe\\\" /q /norestart' $0
+            IfErrors vc10_failed
+            StrCmp $0 0 vc10_done
+            StrCmp $0 3010 0 vc10_failed
+            SetRebootFlag true
+            Goto vc10_done
+          vc10_failed:
+            Abort 'Microsoft Visual C++ 2010 SP1 x64 runtime installation failed ($0)'
+          vc10_done:
+        ")
+    endif()
+endif()
+
 set(CPACK_NSIS_INSTALL_ROOT "C:")
 CMAKE_POLICY(PUSH)
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "WindNinja\\\\${WINDNINJA_VERSION_NAME}")
