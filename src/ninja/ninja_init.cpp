@@ -317,8 +317,8 @@ int NinjaInitialize(const char* typeofrun)
     if (CPLGetExecPath(execPath, sizeof(execPath)))
     {
         const std::string root = CPLGetPath(execPath);
-        const std::string platform = root + "/platforms/linux64mingw-w64DPOpt";
-        std::string path = platform + "/bin;" + platform + "/lib";
+        const std::string platform = root + "\\platforms\\linux64mingw-w64DPOpt";
+        std::string path = platform + "\\bin;" + platform + "\\lib";
         if (const char* previous = std::getenv("PATH"))
             path += std::string(";") + previous;
         _putenv_s("WM_PROJECT_DIR", root.c_str());
