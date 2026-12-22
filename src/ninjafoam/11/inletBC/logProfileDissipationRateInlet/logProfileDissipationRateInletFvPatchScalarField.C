@@ -130,22 +130,6 @@ void Foam::logProfileDissipationRateInletFvPatchScalarField::setTerrainHeights()
 Foam::logProfileDissipationRateInletFvPatchScalarField::logProfileDissipationRateInletFvPatchScalarField
 (
     const fvPatch& p,
-    const DimensionedField<scalar, volMesh>& iF
-)
-:
-    fixedValueFvPatchScalarField(p, iF),
-    UfreeStream_(0.0),
-    uDirection_(0.0,0.0,0.0),
-    inputWindHeight_Veg_(0),
-    z0_(0),
-    Rd_(0),
-    firstCellHeight_(0),
-    relativeHeight_(0)
-{}
-
-Foam::logProfileDissipationRateInletFvPatchScalarField::logProfileDissipationRateInletFvPatchScalarField
-(
-    const fvPatch& p,
     const DimensionedField<scalar, volMesh>& iF,
     const dictionary& dict
 )

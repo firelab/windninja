@@ -150,13 +150,6 @@ public:
 
     // Constructors
 
-        //- Construct from patch and internal field
-        logProfileVelocityInletFvPatchVectorField
-        (
-            const fvPatch&,
-            const DimensionedField<vector, volMesh>&
-        );
-
         //- Construct from patch, internal field and dictionary
         logProfileVelocityInletFvPatchVectorField
         (
