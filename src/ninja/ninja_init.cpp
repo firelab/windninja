@@ -344,12 +344,13 @@ int NinjaInitialize(const char* typeofrun)
         }
     }
 
-    init_default_timezones(globalTimeZoneDB);
-
+    // Boost keeps the first entry for a region. Prefer the installed UTC offsets
+    // and daylight saving rules, then fill missing regions from the fallback.
     std::string localTzSpec = FindDataPath("date_time_zonespec.csv");
     if (localTzSpec.length() > 0) {
         globalTimeZoneDB.load_from_file( localTzSpec.c_str());
     }
+    init_default_timezones(globalTimeZoneDB);
 
     CPLPopErrorHandler();
 

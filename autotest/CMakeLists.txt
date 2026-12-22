@@ -138,6 +138,8 @@ add_test(test_array2d_constructor
 # timezone Test Suite
 add_test(test_timezone_boise
          ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=timezones/boise )
+add_test(NAME test_timezone_denver_archive_hours COMMAND test_main --run_test=timezones/denver_archive_hours)
+set_tests_properties(test_timezone_denver_archive_hours PROPERTIES ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
 
 # init Test Suite
 add_test(test_init_gdal
