@@ -4,12 +4,6 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-if(FIRELAB_PACKAGE)
-    set(LF_PRIORITY_CODE "" CACHE STRING "Priority Code for LANDFIRE data")
-    mark_as_advanced(LF_PRIORITY_CODE)
-    add_definitions(-DLF_PRIORITY_CODE="${LF_PRIORITY_CODE}")
-endif(FIRELAB_PACKAGE)
-
 set(CONSOLE_FLAG "")
 if(WIN32)
     option(ENABLE_CONSOLE "Build the WindNinja GUI without a console window on Windows" OFF)

@@ -159,6 +159,7 @@ add_test(test_gdal_util_center
 
 # landfireclient Test Suite - still experimental
 if(WITH_LCP_CLIENT)
+    add_test(NAME test_lcp_priority_query COMMAND test_main --run_test=landfireclient/priority_query)
     add_test(test_landfireclient_extract
              ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=landfireclient/unzip)
 endif(WITH_LCP_CLIENT)

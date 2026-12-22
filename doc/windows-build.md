@@ -40,3 +40,18 @@ The bundled MPI library also requires the x64 Visual C++ 2010 SP1 runtime,
 even for serial runs. CI passes the signed [Microsoft redistributable](https://www.microsoft.com/en-us/download/details.aspx?id=26999)
 as `OPENFOAM_VC10_REDIST`. NSIS installs it if the native runtime is absent.
 Local packagers who omit that option must provide this prerequisite separately.
+
+## LANDFIRE priority
+
+The Windows workflow uses the GitHub Actions secret `LF_PRIORITY_CODE` as
+the default for LANDFIRE requests from the GUI and CLI. The workflow checks
+that both binaries contain the configured value. If the secret is absent or
+blank, the build warns and produces a standard-priority installer.
+
+Only use a code approved for distribution to installer recipients. The
+default is recoverable from the binaries. It can also appear in HTTP
+traces. Keep build directories and network traces private.
+
+Local builds can set `LF_PRIORITY_CODE_FILE` to a file containing the
+single-line code without enabling `FIRELAB_PACKAGE`. Reconfigure after
+changing the file. At runtime, `LF_PRIORITY_CODE` overrides the default.

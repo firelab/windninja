@@ -1,0 +1,22 @@
+#pragma once
+
+#include "cpl_conv.h"
+#include "cpl_string.h"
+#include <string>
+
+// A runtime override takes precedence over the installer default. An explicit
+// empty value requests ordinary service even in a priority-enabled build.
+inline std::string landfirePriorityQuery(const char* overrideCode, const char* defaultCode = "@lf_code@")
+{
+    const char* code = overrideCode ? overrideCode : defaultCode;
+    if (!code || !*code)
+        return {};
+
+    char* escaped = CPLEscapeString(code, -1, CPLES_URL);
+    std::string query = std::string("&Priority_Code=") + escaped;
+    CPLFree(escaped);
+    // GDAL leaves '+' intact, but form-style query parsers decode it as a space.
+    for (auto pos = query.find('+'); pos != std::string::npos; pos = query.find('+', pos + 3))
+        query.replace(pos, 1, "%2B");
+    return query;
+}

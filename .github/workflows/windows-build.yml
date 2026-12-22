@@ -115,6 +115,19 @@ jobs:
             throw 'Invalid Microsoft redistributable signature'
           }
 
+      - name: Configure LANDFIRE priority for the installer
+        shell: pwsh
+        env:
+          LF_PRIORITY_CODE: ${{ secrets.LF_PRIORITY_CODE }}
+        run: |
+          $code = "$env:LF_PRIORITY_CODE".Trim()
+          if ($code) {
+            Write-Host 'LANDFIRE priority enabled'
+          } else {
+            Write-Warning 'LF_PRIORITY_CODE unavailable. Building with standard LANDFIRE service.'
+          }
+          Set-Content "$env:RUNNER_TEMP\landfire-code.txt" -Value $code -NoNewline -Encoding utf8NoBOM
+
       - name: Build the x64 Release GUI and CLI
         shell: cmd
         run: |
@@ -127,6 +140,7 @@ jobs:
             -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALL_OPTIONS=--clean-after-build ^
             -DCMAKE_PREFIX_PATH="%QT_ROOT_DIR%" ^
             -DNINJA_GUI=ON -DNINJA_CLI=ON -DBUILD_FETCH_DEM=ON ^
+            -DLF_PRIORITY_CODE_FILE="%RUNNER_TEMP%\landfire-code.txt" ^
             -DOPENFOAM_VC10_REDIST="%RUNNER_TEMP%\vcredist_x64.exe" ^
             -DFOAM_MINGW_PATH="%RUNNER_TEMP%\OpenFOAM-2.2.x" ^
             -DNINJAFOAM=ON -DFIRELAB_PACKAGE=OFF -DBUILD_TESTING=OFF
@@ -144,6 +158,24 @@ jobs:
           set "PATH=%RUNNER_TEMP%\libomp\bin;%PATH%"
           set "WINDNINJA_DATA=%CD%\data"
           build\src\cli\WindNinja_cli.exe --help
+
+      - name: Verify LANDFIRE priority in the GUI and CLI
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\landfire-code.txt"
+          $code = [IO.File]::ReadAllText($file)
+          if ($code) {
+            foreach ($exe in 'build/src/gui/WindNinja.exe', 'build/src/cli/WindNinja_cli.exe') {
+              $image = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($exe))
+              if (!$image.Contains($code)) { throw "Missing LANDFIRE priority in $exe" }
+            }
+          }
+
+      - name: Remove temporary LANDFIRE inputs
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item "$env:RUNNER_TEMP\landfire-code.txt", 'build/landfire_priority.h' -ErrorAction SilentlyContinue
 
       - name: Package the Windows installer
         shell: pwsh

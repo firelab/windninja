@@ -140,15 +140,11 @@ if(FIRELAB_PACKAGE)
     set(GS_ACCESS_KEY_ID "" CACHE STRING "Account ID Key for GCP")
     mark_as_advanced(GS_ACCESS_KEY_ID)
 
-    set(LF_PRIORITY_CODE "" CACHE STRING "Priority Code for LANDFIRE data")
-    mark_as_advanced(LF_PRIORITY_CODE)
-
     add_compile_definitions(
         NINJA_CLI_SRTM_API_KEY="${NINJA_CLI_SRTM_API_KEY}"
         NINJA_GUI_SRTM_API_KEY="${NINJA_GUI_SRTM_API_KEY}"
         GS_SECRET_ACCESS_KEY="${GS_SECRET_ACCESS_KEY}"
         GS_ACCESS_KEY_ID="${GS_ACCESS_KEY_ID}"
-        LF_PRIORITY_CODE="${LF_PRIORITY_CODE}"
     )
 endif()
 
@@ -218,6 +214,19 @@ endif(ENABLE_GMTED)
 
 option(WITH_LCP_CLIENT "Allow LCP downloading" ON)
 if(WITH_LCP_CLIENT)
+    # Keep the installer default out of compiler command lines. Existing local
+    # builds can still supply -DLF_PRIORITY_CODE instead of a temporary file.
+    set(LF_PRIORITY_CODE_FILE "" CACHE FILEPATH "File containing the LANDFIRE installer priority code")
+    mark_as_advanced(LF_PRIORITY_CODE_FILE)
+    if(LF_PRIORITY_CODE_FILE)
+        file(READ "${LF_PRIORITY_CODE_FILE}" LF_PRIORITY_CODE)
+    endif()
+    string(STRIP "${LF_PRIORITY_CODE}" lf_code)
+    if(lf_code MATCHES "[\r\n]")
+        message(FATAL_ERROR "LANDFIRE priority code must be a single line")
+    endif()
+    string(REPLACE "\\" "\\\\" lf_code "${lf_code}")
+    configure_file(src/ninja/landfire_priority.h.in landfire_priority.h @ONLY ESCAPE_QUOTES)
     add_definitions(-DWITH_LCP_CLIENT)
 endif(WITH_LCP_CLIENT)
 
