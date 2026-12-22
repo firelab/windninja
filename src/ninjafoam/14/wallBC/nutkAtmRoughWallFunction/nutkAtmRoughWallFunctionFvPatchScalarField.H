@@ -1,8 +1,8 @@
 /*---------------------------------------------------------------------------*\
   =========                 |
   \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | 
-    \\  /    A nd           | Copyright (C) 2011-2020 OpenFOAM Foundation
+   \\    /   O peration     |
+    \\  /    A nd           | Copyright (C) 2011-2023 OpenFOAM Foundation
      \\/     M anipulation  |
 -------------------------------------------------------------------------------
 License
@@ -57,13 +57,16 @@ Usage
         z0              uniform 0;
     }
     \endverbatim
-    
-    
-    Technically, this is just a copy of the nutAtmRoughWallFunctionFvPatchScalarField found in /opt/openfoam8/src/atmosphericModels/derivedFvPatchFields/nutkAtmRoughWallFunction/
-    The goal was to do it separate from the libatmosphericModels.so then update it to match the one in openfoam 2.2.0 to match the one used by WindNinja. In the end, the openfoam8 
-    and openfoam 2.2.0 versions of all the nut wall functions for this nut wall function seemed to be the same, but it was still helpful to separate it from the libatmosphericModels
-    library.
-    
+
+    Technically, this is just a copy of the nutAtmRoughWallFunctionFvPatchScalarField
+    found in /opt/openfoam8/src/atmosphericModels/derivedFvPatchFields/nutkAtmRoughWallFunction/
+    The goal was to do it separate from the libatmosphericModels.so,
+    then update it to match the one in openfoam 2.2.0, the original one used by older WindNinja.
+    In the end, the openfoam8 and openfoam 2.2.0 versions of all the nut wall functions
+    for this nut wall function seemed to be the same, but it was still helpful to setup
+    a separate code from the libatmosphericModels library for WindNinja.
+    The model has been updated to match openfoam 11 nutAtmRoughWallFunctionFvPatchScalarField,
+    looks to be working well.
 
 See also
     Foam::nutkWallFunctionFvPatchField
@@ -84,7 +87,7 @@ namespace Foam
 {
 
 /*---------------------------------------------------------------------------*\
-          Class nutkAtmRoughWallFunctionFvPatchScalarField Declaration
+         Class nutkAtmRoughWallFunctionFvPatchScalarField Declaration
 \*---------------------------------------------------------------------------*/
 
 class nutkAtmRoughWallFunctionFvPatchScalarField
@@ -113,13 +116,6 @@ public:
 
     // Constructors
 
-        /*//- Construct from patch and internal field
-        nutkAtmRoughWallFunctionFvPatchScalarField
-        (
-            const fvPatch&,
-            const DimensionedField<scalar, fvMesh>&
-        );*/
-
         //- Construct from patch, internal field and dictionary
         nutkAtmRoughWallFunctionFvPatchScalarField
         (
@@ -139,20 +135,11 @@ public:
             const fvPatchFieldMapper&
         );
 
-        /*//- Copy constructor
+        //- Disallow copy without setting internal field reference
         nutkAtmRoughWallFunctionFvPatchScalarField
         (
             const nutkAtmRoughWallFunctionFvPatchScalarField&
-        );
-
-        //- Construct and return a clone
-        virtual tmp<fvPatchScalarField> clone() const
-        {
-            return tmp<fvPatchScalarField>
-            (
-                new nutkAtmRoughWallFunctionFvPatchScalarField(*this)
-            );
-        }*/
+        ) = delete;
 
         //- Copy constructor setting internal field reference
         nutkAtmRoughWallFunctionFvPatchScalarField
@@ -187,15 +174,16 @@ public:
 
         // Mapping functions
 
-            //- Map (and resize as needed) from self given a mapping object
-            virtual void map(const fvPatchFieldMapper&);
-
-            //- Reverse map the given fvPatchField onto this fvPatchField
-            virtual void rmap
+            //- Map the given fvPatchField onto this fvPatchField
+            virtual void map
             (
                 const fvPatchScalarField&,
-                const labelList&
+                const fvPatchFieldMapper&
             );
+
+            //- Reset the fvPatchField to the given fvPatchField
+            //  Used for mesh to mesh mapping
+            virtual void reset(const fvPatchScalarField&);
 
 
         // I-O
