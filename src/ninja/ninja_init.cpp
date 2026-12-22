@@ -27,6 +27,7 @@
  *****************************************************************************/
 
 #include "ninja_init.h"
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <iostream>
@@ -309,30 +310,21 @@ int NinjaInitialize(const char* typeofrun)
 
 #endif /* defined(FIRELAB_PACKAGE) */
 
-#if defined(NINJAFOAM) && defined(FIRELAB_PACKAGE)
-    char *pszExecPath;
-    const char *pszFoamLibPath = "platforms/linux64mingw-w64DPOpt/lib";
-    const char *pszFoamBinPath = "platforms/linux64mingw-w64DPOpt/bin";
-    const char *pszTmp;
-
-    pszExecPath = (char*)CPLMalloc( 8192 );
-    rc = CPLGetExecPath( pszExecPath, 8192 );
-    /*
-    ** Set the WM_PROJECT_DIR.  This should point to the installation, with etc
-    ** and platforms folders
-    */
-    rc = _putenv( CPLSPrintf("WM_PROJECT_DIR=%s", CPLGetPath( pszExecPath ) ) );
-
-    /*
-    ** Set the PATH variable to point to the lib and bin folders in the open
-    ** foam installation.
-    */
-    pszTmp = CPLSPrintf( "PATH=%s;%s;%PATH%",
-                         CPLFormFilename( CPLGetPath( pszExecPath ), pszFoamBinPath, NULL ),
-                         CPLFormFilename( CPLGetPath( pszExecPath ), pszFoamLibPath, NULL ) );
-    rc = _putenv( pszTmp );
-    CPLFree( (void*)pszExecPath );
-#endif /* defined(NINJAFOAM) && defined(FIRELAB_PACKAGE)*/
+#ifdef WINDNINJA_BUNDLED_OPENFOAM
+    // OpenFOAM expects etc and platforms under WM_PROJECT_DIR. Prepend
+    // the bundled tools to the process path, preserving the caller's PATH.
+    char execPath[8192];
+    if (CPLGetExecPath(execPath, sizeof(execPath)))
+    {
+        const std::string root = CPLGetPath(execPath);
+        const std::string platform = root + "/platforms/linux64mingw-w64DPOpt";
+        std::string path = platform + "/bin;" + platform + "/lib";
+        if (const char* previous = std::getenv("PATH"))
+            path += std::string(";") + previous;
+        _putenv_s("WM_PROJECT_DIR", root.c_str());
+        _putenv_s("PATH", path.c_str());
+    }
+#endif
 
 #endif /* defined(WIN32) */
 

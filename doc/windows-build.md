@@ -2,7 +2,7 @@
 
 The [Windows build workflow](../.github/workflows/windows-build.yml) runs on
 pushes to `windows-build-automation`. It builds the x64 Release GUI and CLI
-without OpenFOAM, packages them with NSIS, and verifies the installation on
+with the mass and OpenFOAM momentum solvers, packages them with NSIS, and verifies the installation on
 a separate runner. Download the `windows-installer` artifact from a successful
 run for the installer and its SHA-256 checksum.
 
@@ -26,3 +26,12 @@ builds. WindNinja executables and installers are always built from source.
 
 To force a cold build, delete the corresponding branch caches under
 **Actions → Caches** before starting a new run.
+
+## OpenFOAM on Windows
+
+The workflow verifies the SHA-256 of the [Firelab OpenFOAM 2.2.x archive](https://github.com/firelab/OpenFOAM-2.2.x)
+at the pinned revision before extracting it. Update the revision and checksum
+together when changing the distribution. For local builds, set
+`NINJAFOAM=ON` and point `FOAM_MINGW_PATH` at the extracted directory
+containing `etc` and `platforms`. The installer uses these paths relative to
+WindNinja.exe. No system-wide OpenFOAM installation is needed.

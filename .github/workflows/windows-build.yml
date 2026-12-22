@@ -13,6 +13,7 @@ jobs:
     runs-on: windows-2022
     env:
       LLVM_VERSION: 19.1.7
+      OPENFOAM_REV: 81b6ab3ea0d4b6a5c87c884da23a666bc7b638b0
     steps:
       - uses: actions/checkout@v6
 
@@ -90,6 +91,20 @@ jobs:
           arch: win64_msvc2019_64
           modules: 'qtwebengine qtpositioning qtserialport qtwebchannel'
 
+      - name: Fetch Firelab's Windows OpenFOAM distribution
+        shell: pwsh
+        run: |
+          $base = "https://raw.githubusercontent.com/firelab/OpenFOAM-2.2.x/$env:OPENFOAM_REV"
+          $zip = "$env:RUNNER_TEMP\OpenFOAM-2.2.x.zip"
+          Invoke-WebRequest "$base/OpenFOAM-2.2.x.zip" -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne 'b9c6e3d1446ce651e2581228226c70c54cd751d762c3523a5e1cedc99bd09f1f') {
+            throw 'Unexpected OpenFOAM archive checksum'
+          }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          $foam = "$env:RUNNER_TEMP\OpenFOAM-2.2.x"
+          Invoke-WebRequest "$base/COPYING" -OutFile "$foam\COPYING"
+          "https://github.com/firelab/OpenFOAM-2.2.x/tree/$env:OPENFOAM_REV" | Set-Content "$foam\SOURCE.txt"
+
       - name: Build the x64 Release GUI and CLI
         shell: cmd
         run: |
@@ -102,7 +117,8 @@ jobs:
             -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALL_OPTIONS=--clean-after-build ^
             -DCMAKE_PREFIX_PATH="%QT_ROOT_DIR%" ^
             -DNINJA_GUI=ON -DNINJA_CLI=ON -DBUILD_FETCH_DEM=ON ^
-            -DNINJAFOAM=OFF -DFIRELAB_PACKAGE=OFF -DBUILD_TESTING=OFF
+            -DFOAM_MINGW_PATH="%RUNNER_TEMP%\OpenFOAM-2.2.x" ^
+            -DNINJAFOAM=ON -DFIRELAB_PACKAGE=OFF -DBUILD_TESTING=OFF
           if errorlevel 1 exit /b 1
           cmake --build build --parallel 2
           if errorlevel 1 exit /b 1
@@ -156,6 +172,9 @@ jobs:
           if ($setup.ExitCode) { throw "Installer exited with $($setup.ExitCode)" }
           foreach ($file in 'bin\WindNinja.exe', 'bin\QtWebEngineProcess.exe',
                    'bin\platforms\qwindows.dll', 'bin\resources\icudtl.dat',
+                   'bin\etc\controlDict', 'share\windninja\licenses\OpenFOAM\COPYING',
+                   'bin\platforms\linux64mingw-w64DPOpt\bin\simpleFoam.exe',
+                   'bin\platforms\linux64mingw-w64DPOpt\lib\libWindNinja.dll',
                    'bin\libomp.dll', 'share\windninja\licenses\llvm-openmp\LICENSE.TXT', 'share\windninja\date_time_zonespec.csv',
                    'share\windninja\proj-data\data\proj.db') {
             if (!(Test-Path "$root\$file")) { throw "Missing installed file: $file" }
@@ -207,4 +226,35 @@ jobs:
             }
           } finally {
             if (!$gui.HasExited) { $gui.Kill() }
+          }
+
+      - name: Run installed OpenFOAM solver in serial and parallel
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $root = "$env:RUNNER_TEMP\WindNinja"
+          $examples = "$root\etc\windninja\example-files"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($threads in 1, 2) {
+            $out = New-Item -ItemType Directory "$env:RUNNER_TEMP\foam-$threads"
+            $cfg = "$out\run.cfg"
+            # Short installation smoke test, not a convergence benchmark.
+            Get-Content "$examples\cli_momentumSolver_diurnal.cfg" |
+              ForEach-Object {
+                $_ -replace '^num_threads .*', "num_threads = $threads" `
+                   -replace '^elevation_file .*', "elevation_file = $examples\missoula_valley.tif" `
+                   -replace '^number_of_iterations .*', 'number_of_iterations = 50' `
+                   -replace '^write_goog_output .*', 'write_goog_output = false' `
+                   -replace '^write_ascii_output .*', 'write_ascii_output = true'
+              } | Set-Content $cfg
+            Add-Content $cfg "output_path = $out"
+            & "$root\bin\WindNinja_cli.exe" $cfg | Tee-Object -FilePath "$out\run.log"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if (!(Select-String -Quiet -Path "$out\run.log" -Pattern 'Sampling at requested output height')) {
+              throw 'OpenFOAM did not reach output sampling'
+            }
+            foreach ($field in 'vel', 'ang') {
+              $grid = Get-Item "$out\*_$field.asc"
+              if (!$grid -or !$grid.Length) { throw "Missing OpenFOAM $field grid" }
+            }
           }

@@ -257,15 +257,16 @@ if(NINJAFOAM)
     add_compile_definitions(NINJAFOAM)
     if(WIN32 AND FIRELAB_PACKAGE)
         add_compile_definitions(FIRELAB_PACKAGE)
-        find_path(FOAM_MINGW_PATH OpenFOAM-2.2.x
-                  DOC "Path to x-compiled OpenFOAM directory")
-
-        if(NOT FOAM_MINGW_PATH)
-            message(FATAL_ERROR
-                "You must provide a path to a cross-compiled OpenFOAM directory for NINJAFOAM support and package building")
+    endif()
+    if(WIN32 AND (FIRELAB_PACKAGE OR FOAM_MINGW_PATH))
+        find_path(FOAM_MINGW_PATH NAMES platforms/linux64mingw-w64DPOpt/bin/simpleFoam.exe
+                  PATH_SUFFIXES OpenFOAM-2.2.x
+                  DOC "Root of the cross-compiled OpenFOAM installation")
+        if(NOT EXISTS "${FOAM_MINGW_PATH}/etc/controlDict" OR
+           NOT EXISTS "${FOAM_MINGW_PATH}/platforms/linux64mingw-w64DPOpt/bin/simpleFoam.exe")
+            message(FATAL_ERROR "Set FOAM_MINGW_PATH to the extracted OpenFOAM-2.2.x directory")
         endif()
-
-        string(REGEX REPLACE "\\\\" "/" FOAM_MINGW_PATH "${FOAM_MINGW_PATH}")
+        add_compile_definitions(WINDNINJA_BUNDLED_OPENFOAM)
     endif()
 endif()
 
@@ -624,10 +625,12 @@ if(WIN32)
         COMPONENT apps)
 
     # Installs openFOAM from the OpenFOAM-2.2.x directory
-    if(NINJAFOAM)
+    if(NINJAFOAM AND FOAM_MINGW_PATH)
         install(DIRECTORY "${FOAM_MINGW_PATH}/etc" DESTINATION bin)
         install(DIRECTORY "${FOAM_MINGW_PATH}/platforms" DESTINATION bin)
-    endif(NINJAFOAM)
+        install(FILES "${FOAM_MINGW_PATH}/COPYING" "${FOAM_MINGW_PATH}/SOURCE.txt"
+                DESTINATION share/windninja/licenses/OpenFOAM OPTIONAL)
+    endif()
 endif(WIN32)
 
 set(ZIPFILES "")
