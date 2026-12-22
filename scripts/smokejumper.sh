@@ -3,7 +3,7 @@
 # WindNinja Smokejumper Simulation Script
 #
 # This script runs a WindNinja simulation using:
-# - Archived HRRR Forecast data (Google Cloud Platform keys needed)
+# - Archived HRRR Forecast data (public Google Cloud archive)
 # - A dem fetched via a Point and Radius
 # And is written for a workflow specific to requests from Smokejumpers.
 #
@@ -23,12 +23,6 @@
 # Environment Variables
 export WRITE_TURBULENCE=TRUE
 export TURBULENCE_KML_OUTPUT_COLORRAMPTYPE=specificVals
-
-export GS_OAUTH2_CLIENT_EMAIL="yourkeyhere"
-export GS_OAUTH2_PRIVATE_KEY_FILE="yourkeyhere"
-
-# export GS_SECRET_ACCESS_KEY="yourkeyhere"
-# export GS_ACCESS_KEY_ID="yourkeyhere"
 
 # Inputs
 DATE="9/20/2026"
