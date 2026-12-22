@@ -169,6 +169,9 @@ jobs:
               $image = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($exe))
               if (!$image.Contains($code)) { throw "Missing LANDFIRE priority in $exe" }
             }
+            'LANDFIRE service — priority code verified in GUI and CLI' >> $env:GITHUB_STEP_SUMMARY
+          } else {
+            'LANDFIRE service — standard (no priority code supplied)' >> $env:GITHUB_STEP_SUMMARY
           }
 
       - name: Remove temporary LANDFIRE inputs
