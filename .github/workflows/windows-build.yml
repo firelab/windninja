@@ -151,7 +151,10 @@ jobs:
           $version = (Get-Content VERSION -Raw).Trim()
           $name = "WindNinja-$version-win64"
           cpack --config build/CPackConfig.cmake -G NSIS -C Release -B dist -D "CPACK_PACKAGE_FILE_NAME=$name"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE) {
+            Get-ChildItem dist -Recurse -Filter '*.log' | ForEach-Object { Get-Content $_ -Tail 40 }
+            throw 'NSIS packaging failed'
+          }
           $hash = (Get-FileHash "dist/$name.exe" -Algorithm SHA256).Hash
           "$hash  $name.exe" | Set-Content "dist/$name.exe.sha256" -Encoding ascii
 
