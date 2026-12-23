@@ -117,6 +117,9 @@ endif()
 
 if(NOT WIN32)
     add_test(NAME test_srtm_credential_logging COMMAND test_main --run_test=srtm/credential_logging)
+    add_test(NAME test_https_verification COMMAND test_main --run_test=srtm/https_verification)
+    set_tests_properties(test_https_verification PROPERTIES
+        ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data;GDAL_HTTP_UNSAFESSL=NO")
 endif()
 
 if(TEST_API)

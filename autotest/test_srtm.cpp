@@ -38,6 +38,7 @@
 
 #include "fetch_factory.h"
 #include "ninja.h"
+#include "ninja_init.h"
 
 #include "cpl_conv.h"
 #include "cpl_http.h"
@@ -98,6 +99,13 @@ struct SrtmTestData
 ******************************************************************************/
 
 BOOST_FIXTURE_TEST_SUITE( srtm, SrtmTestData )
+
+BOOST_AUTO_TEST_CASE( https_verification )
+{
+    BOOST_REQUIRE_EQUAL(NinjaInitialize(), 0);
+    BOOST_CHECK(!CPLTestBool(CPLGetConfigOption("GDAL_HTTP_UNSAFESSL", "NO")));
+    NinjaFinalize();
+}
 
 BOOST_AUTO_TEST_CASE( credential_logging )
 {
