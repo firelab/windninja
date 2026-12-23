@@ -216,7 +216,7 @@ function setupStationLayer(map, empty, bridge) {
         } catch (error) {
             if (controller.signal.aborted) return;
             status.textContent = 'Synoptic stations unavailable.';
-            if (config.active && reported !== config.revision)
+            if (config.active)
                 bridge.reportStations(config.revision, [], false);
         }
     }
@@ -234,7 +234,15 @@ function setupStationLayer(map, empty, bridge) {
         }
         const url = stationUrl(map.getBounds());
         if (url === loadedUrl) render();
-        else timer = setTimeout(() => refresh(url), 300);
+        else {
+            // A pan changes the candidate set, even within the same DEM revision.
+            // Keep explicit selections in Qt but disable bulk actions immediately.
+            loadedUrl = reported = undefined;
+            stations = candidates = [];
+            map.getSource('stations').setData(empty);
+            if (config.active) bridge.reportStations(config.revision, [], true);
+            timer = setTimeout(() => refresh(url), 300);
+        }
     }
 
     function syncStations() {

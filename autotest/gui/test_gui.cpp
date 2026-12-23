@@ -226,6 +226,55 @@ private slots:
     ui.pointInitializationGroupBox->setChecked(false);
   }
 
+  void localStationFiles() {
+    PointInitializationInput point(&ui, &bridge);
+    ui.pointInitializationGroupBox->setChecked(true);
+    QDir data(qEnvironmentVariable("WINDNINJA_DATA"));
+    ui.elevationInputFileLineEdit->setProperty("fullpath", data.filePath("mackay.tif"));
+    const auto legacy = data.filePath("mackay_wx_stations.csv");
+    const auto checkArmy = [&]() {
+      QVERIFY(state.isPointInitializationValid);
+      QVERIFY(point.prepareStations());
+      auto *army = NinjaInitializeArmy();
+      QVERIFY(army);
+      const auto result = point.makeArmy(army, nullptr);
+      NinjaDestroyArmy(army, nullptr);
+      QCOMPARE(result, NINJA_SUCCESS);
+    };
+    QCOMPARE(point.setLocalFiles({legacy}), QString());
+    QCOMPARE(ui.weatherStationDataTimestepsSpinBox->value(), 1);
+    QVERIFY(!ui.weatherStationDataTimestepsSpinBox->isEnabled());
+    checkArmy();
+
+    QTemporaryDir dir;
+    QFile source(legacy);
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    const auto header = source.readLine().trimmed() + ",date_time\n";
+    QStringList paths;
+    for (int i = 0; i < 2; ++i) {
+      paths << dir.filePath(QString("station %1.csv").arg(i));
+      QFile file(paths.last());
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      file.write(header);
+      const auto record = source.readLine().trimmed();
+      file.write(record + ",2025-05-20T20:00:00Z\n");
+      file.write(record + ",2025-05-20T21:00:00Z\n");
+    }
+    QCOMPARE(point.setLocalFiles(paths), QString());
+    QCOMPARE(ui.weatherStationDataStartDateTimeEdit->time(), QTime(14, 0));
+    QCOMPARE(ui.weatherStationDataEndDateTimeEdit->time(), QTime(15, 0));
+    QCOMPARE(ui.weatherStationDataTimestepsSpinBox->value(), 2);
+    QVERIFY(!point.setLocalFiles({legacy, paths.first()}).isEmpty());
+    QCOMPARE(ui.localStationList->count(), 2);
+    checkArmy();
+    ui.stationSource->setCurrentIndex(0);
+    QVERIFY(!state.isStationSelected);
+    ui.stationSource->setCurrentIndex(1);
+    QVERIFY(state.isStationSelected);
+    point.resetDomain();
+    QVERIFY(!state.isStationSelected);
+  }
+
   void stationTimes() {
     PointInitializationInput point(&ui, &bridge);
     ui.pointInitializationGroupBox->setChecked(true);

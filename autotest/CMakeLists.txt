@@ -24,6 +24,7 @@ include_directories(${PROJECT_SOURCE_DIR}/src/ninja
                     ${Boost_INCLUDE_DIRS})
 
 set(TEST_SOURCES test_main.cpp
+                 test_station_inputs.cpp
                  test_contain.cpp
                  test_srtm.cpp
                  test_gdal_fetch.cpp
@@ -40,6 +41,9 @@ set(TEST_SOURCES test_main.cpp
                  test_stl.cpp
                  test_rmtree.cpp
                  test_utm.cpp)
+if(WINDNINJA_EXPERIMENTAL_STENCIL)
+    set(TEST_SOURCES ${TEST_SOURCES} test_stencil_candidate.cpp)
+endif()
 if(WITH_LCP_CLIENT)
     set(TEST_SOURCES ${TEST_SOURCES} test_landfireclient.cpp)
 endif(WITH_LCP_CLIENT)
@@ -70,6 +74,9 @@ if(TEST_API)
 endif(TEST_API)
 
 enable_testing()
+
+add_test(NAME test_station_inputs COMMAND test_main --run_test=station_inputs)
+set_tests_properties(test_station_inputs PROPERTIES LABELS map ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
 
 add_test(NAME test_fgbz_output COMMAND test_main --run_test=fgbz)
 set_tests_properties(test_fgbz_output PROPERTIES LABELS map)
@@ -279,6 +286,27 @@ if(NOT WIN32)
     add_test(NAME rmtree_sym_3 COMMAND test_main --run_test=rmtree/rmtree_sym_3)
 endif()
 
+if(WINDNINJA_EXPERIMENTAL_STENCIL)
+    add_test(NAME test_stencil_candidate
+             COMMAND test_main --run_test=stencil_candidate/*)
+    if(OPENMP_SUPPORT AND OpenMP_CXX_FOUND)
+        set_tests_properties(test_stencil_candidate PROPERTIES
+                             ENVIRONMENT "OMP_NUM_THREADS=1;OMP_DYNAMIC=FALSE")
+        add_test(NAME test_stencil_candidate_parallel
+                 COMMAND test_main --run_test=stencil_candidate/*)
+        set_tests_properties(test_stencil_candidate_parallel PROPERTIES
+                             ENVIRONMENT "OMP_NUM_THREADS=4;OMP_DYNAMIC=FALSE"
+                             PROCESSORS 4)
+    endif()
+endif()
+if(TARGET WindNinja_cli)
+    add_test(NAME test_mass_solver_selection
+             COMMAND ${CMAKE_COMMAND}
+                     "-DCLI=$<TARGET_FILE:WindNinja_cli>"
+                     "-DDATA=${PROJECT_SOURCE_DIR}/data"
+                     "-DSTENCIL=${WINDNINJA_EXPERIMENTAL_STENCIL}"
+                     -P "${CMAKE_CURRENT_SOURCE_DIR}/test_mass_solver_selection.cmake")
+endif()
 if(RUN_CFG_TESTS)
     message(STATUS "Generating cli tests...")
     file(GLOB cfgtests ${PROJECT_SOURCE_DIR}/autotest/config/pass/*.cfg)

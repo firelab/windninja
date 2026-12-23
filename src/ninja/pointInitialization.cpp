@@ -28,6 +28,7 @@
  *
  *****************************************************************************/
 
+#include "station_observations.h"
 #include "pointInitialization.h"
 #include "sensitive_http.h"
 
@@ -1063,7 +1064,7 @@ vector<pointInitialization::preInterpolate> pointInitialization::readDiskLine(st
             throw std::runtime_error(oErrorString);
         }
 
-        datetime=poFeature->GetFieldAsString(15);
+        datetime = poFeature->GetFieldCount() > 15 ? poFeature->GetFieldAsString(15) : "";
         std::string trunk=datetime.substr(0,datetime.size()-1);
 
         bpt::ptime abs_time;
@@ -1097,6 +1098,8 @@ vector<pointInitialization::preInterpolate> pointInitialization::readDiskLine(st
 
     GDALClose(hDS);
 
+    if (oStations.empty())
+        throw std::runtime_error("No station observations in " + stationLoc);
     return oStations;
 }
 /**
@@ -2944,6 +2947,12 @@ bool pointInitialization::fetchStationData(string URL, string timeZone, bool lat
         int mesonetNetworkID = properties.GetInteger("mnet_id");
         std::string stationID = properties.GetString("stid");
         std::string outputFilename;
+        if (!validStationObservations(properties, latest))
+        {
+            stationChecks.push_back(false);
+            CPLDebug("STATION_FETCH", "Missing or invalid observations for %s", stationID.c_str());
+            continue;
+        }
 
         stringstream timeStream;
         bpt::time_facet *facet = new bpt::time_facet("%Y-%m-%d_%H%M");
@@ -3042,7 +3051,7 @@ bool pointInitialization::fetchStationData(string URL, string timeZone, bool lat
                             << airportLongitude << ","
                             << airportHeight << "," << "meters,"
                             << airportWindData[j].ToDouble() << ",mps,"
-                            << airportDirData[j].ToDouble() << "," // if empty, return 0
+                            << (j < airportDirData.Size() ? airportDirData[j].ToDouble() : 0) << ","
                             << airportTempData[j].ToDouble() << ",C,"
                             << airportCloudDataUnified[j] << ","
                             << "-1,"
@@ -3059,7 +3068,7 @@ bool pointInitialization::fetchStationData(string URL, string timeZone, bool lat
                                 << airportLongitude << ","
                                 << airportHeight << "," << "meters,"
                                 << airportWindData[j].ToDouble() << ",mps,"
-                                << airportDirData[j].ToDouble() << "," // if empty, return 0
+                                << (j < airportDirData.Size() ? airportDirData[j].ToDouble() : 0) << ","
                                 << airportTempData[j].ToDouble() << ",C,"
                                 << airportCloudDataUnified[j] << ","
                                 << "-1,"
@@ -3141,7 +3150,7 @@ bool pointInitialization::fetchStationData(string URL, string timeZone, bool lat
                             << rawsLongitude << ","
                             << rawsHeight << "," << "meters,"
                             << rawsWindData[j].ToDouble() << ",mps,"
-                            << rawsDirData[j].ToDouble() << "," // if empty, return 0
+                            << (j < rawsDirData.Size() ? rawsDirData[j].ToDouble() : 0) << ","
                             << rawsTempData[j].ToDouble() << ",C,"
                             << rawsCloudData[j] << ","
                             << "-1,"
@@ -3158,7 +3167,7 @@ bool pointInitialization::fetchStationData(string URL, string timeZone, bool lat
                                 << rawsLongitude << ","
                                 << rawsHeight << "," << "meters,"
                                 << rawsWindData[j].ToDouble() << ",mps,"
-                                << rawsDirData[j].ToDouble() << "," // if empty, return 0
+                                << (j < rawsDirData.Size() ? rawsDirData[j].ToDouble() : 0) << ","
                                 << rawsTempData[j].ToDouble() << ",C,"
                                 << rawsCloudData[j] << ","
                                 << "-1,"

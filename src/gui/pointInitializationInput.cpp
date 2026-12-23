@@ -31,6 +31,8 @@
 #include "appState.h"
 
 #include <QDirIterator>
+#include <QFileDialog>
+#include <ogrsf_frmts.h>
 #include <QFutureWatcher>
 #include <QMessageBox>
 #include <QProgressDialog>
@@ -41,6 +43,18 @@
 PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge *bridge, QObject *parent)
     : QObject(parent), ui(ui), bridge(bridge)
 {
+    connect(ui->openStationFiles, &QPushButton::clicked, this, [this, ui] {
+        const auto paths = QFileDialog::getOpenFileNames(ui->centralwidget, "Choose station files",
+            QFileInfo(ui->elevationInputFileLineEdit->property("fullpath").toString()).absolutePath(),
+            "WindNinja station files (*.csv *.CSV)");
+        if (paths.isEmpty()) return;
+        const auto issue = setLocalFiles(paths);
+        if (!issue.isEmpty()) QMessageBox::warning(ui->centralwidget, "Station files", issue);
+    });
+    connect(ui->stationSource, &QComboBox::currentIndexChanged, this, [this, ui] {
+        ui->selectMapStations->setChecked(false);
+        updateTimes();
+    });
     auto *table = ui->stationTable;
     table->setColumnCount(3);
     table->setHorizontalHeaderLabels({"ID", "Name", "Elev. (ft)"});
@@ -112,9 +126,84 @@ PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge
     updateTimes();
 }
 
+// Read the same CSV schema as the solver. A legacy multi-station file or
+// untimed observations describe one run. Timed files each describe one station.
+QString PointInitializationInput::setLocalFiles(const QStringList &paths)
+{
+    if (paths.isEmpty()) return "Choose at least one station file.";
+    QDateTime first, last;
+    bool timed = false;
+    QSet<QString> ids;
+    for (const auto &path : paths) {
+        const auto name = path.toUtf8();
+        const int version = NinjaGetWxStationHeaderVersion(name.constData(), nullptr);
+        if (version != 1 && version != 2) return "Invalid station CSV header in " + path;
+        if (version == 1 && paths.size() != 1)
+            return "Choose one legacy CSV containing all stations.";
+        std::unique_ptr<GDALDataset> ds(static_cast<GDALDataset *>(
+            GDALOpenEx(name.constData(), GDAL_OF_VECTOR, nullptr, nullptr, nullptr)));
+        auto *layer = ds ? ds->GetLayer(0) : nullptr;
+        if (!layer) return "Cannot open " + path;
+        QDateTime previous;
+        QString id;
+        for (const auto &row : *layer) {
+            const QString station = QString::fromUtf8(row->GetFieldAsString(0)).trimmed();
+            if (station.isEmpty()) return "Missing station name in " + path;
+            if (version == 2 && !id.isEmpty() && station != id)
+                return "Use one station per file with the date_time format.";
+            const QString stamp = version == 2 ? QString::fromUtf8(row->GetFieldAsString(15)) : QString();
+            for (int field : {3, 4, 5, 7, 9, 10, 12}) {
+                bool ok;
+                const auto value = QString::fromUtf8(row->GetFieldAsString(field)).toDouble(&ok);
+                if (!ok || !std::isfinite(value) || value == -9999)
+                    return "Missing or invalid observation in " + path;
+            }
+            const bool hasTime = !stamp.isEmpty();
+            if (ids.isEmpty()) timed = hasTime;
+            if (timed != hasTime) return "Do not mix timed and untimed observations.";
+            if (id.isEmpty() || version == 1) {
+                if (ids.contains(station)) return "Duplicate station " + station;
+                ids.insert(station);
+            } else if (!timed) return "Choose one untimed observation per station.";
+            id = station;
+            if (!timed) continue;
+            const auto time = QDateTime::fromString(stamp, Qt::ISODate);
+            if (!stamp.endsWith('Z') || !time.isValid() || (previous.isValid() && time <= previous))
+                return "Expected increasing UTC timestamps in " + path;
+            if (!previous.isValid() && (!first.isValid() || first < time)) first = time;
+            previous = time;
+        }
+        if (id.isEmpty()) return "No station observations in " + path;
+        if (!last.isValid() || previous < last) last = previous;
+    }
+    if (timed) {
+        first = QDateTime::fromSecsSinceEpoch((first.toSecsSinceEpoch() + 59) / 60 * 60, Qt::UTC);
+        last = QDateTime::fromSecsSinceEpoch(last.toSecsSinceEpoch() / 60 * 60, Qt::UTC);
+    }
+    if (first > last) return "Station files have no overlapping observations.";
+    localFiles = paths;
+    availableStart = first;
+    availableEnd = last;
+    ui->localStationList->clear();
+    ui->localStationList->addItems(paths);
+    ui->stationSource->setCurrentIndex(1);
+    if (timed) {
+        const QTimeZone zone(ui->timeZoneComboBox->currentText().toUtf8());
+        const auto wall = [&zone](const QDateTime &utc) {
+            const auto t = utc.toTimeZone(zone);
+            return QDateTime(t.date(), t.time(), Qt::UTC);
+        };
+        ui->weatherStationDataStartDateTimeEdit->setDateTime(wall(first));
+        ui->weatherStationDataEndDateTimeEdit->setDateTime(wall(last));
+    }
+    ui->weatherStationDataTimestepsSpinBox->setValue(first == last ? 1 : 2);
+    updateTimes();
+    return {};
+}
+
 bool PointInitializationInput::editing() const
 {
-    return ui->selectMapStations->isChecked() && ui->pointInitializationGroupBox->isChecked() &&
+    return !local() && ui->selectMapStations->isChecked() && ui->pointInitializationGroupBox->isChecked() &&
            ui->inputsStackedWidget->currentWidget() == ui->pointInitializationPage;
 }
 
@@ -122,6 +211,8 @@ void PointInitializationInput::resetDomain()
 {
     ui->selectMapStations->setChecked(false);
     selected.clear();
+    localFiles.clear();
+    ui->localStationList->clear();
     ++revision;
     ready = failed = false;
     inView.clear();
@@ -132,7 +223,11 @@ void PointInitializationInput::updateTimes()
 {
     const QTimeZone zone(ui->timeZoneComboBox->currentText().toUtf8());
     ui->stationZone->setText("Simulation times in " + ui->timeZoneComboBox->currentText());
-    const int count = ui->weatherStationDataTimestepsSpinBox->value();
+    auto *steps = ui->weatherStationDataTimestepsSpinBox;
+    const bool single = local() && !localFiles.isEmpty() && availableStart == availableEnd;
+    if (single) steps->setValue(1);
+    steps->setEnabled(!single);
+    const int count = steps->value();
     auto *first = ui->weatherStationDataStartDateTimeEdit;
     auto *last = ui->weatherStationDataEndDateTimeEdit;
     last->setEnabled(count > 1);
@@ -183,10 +278,18 @@ void PointInitializationInput::updateSelection()
         }
     }
     const bool hasDomain = !bridge->setup().value("dem").toList().isEmpty();
+    ui->openStationFiles->setVisible(local());
+    ui->openStationFiles->setEnabled(hasDomain);
+    ui->localStationList->setVisible(local());
+    for (QWidget *widget : QList<QWidget *>{ui->selectMapStations, ui->stationLegend,
+             ui->stationAll, ui->stationRectangle, ui->stationNone, table})
+        widget->setVisible(!local());
     ui->selectMapStations->setEnabled(hasDomain);
     QString message;
     if (!hasDomain) message = "Choose a DEM in Surface Input.";
     else if (!state.isStationTimeValid) message = "Check the times. Allow at least one minute per interval.";
+    else if (local() && localFiles.isEmpty()) message = "Choose station CSV files.";
+    else if (local()) message = tr("%1 local file(s). No download required.").arg(localFiles.size());
     else if (failed) message = "Station lookup failed. Click Select wx stations from map to retry.";
     else if (!editing()) message = QString("%1 stations selected.").arg(table->rowCount());
     else if (!ready) message = "Loading station metadata…";
@@ -195,7 +298,7 @@ void PointInitializationInput::updateSelection()
     ui->stationAll->setEnabled(editing() && ready && !inView.isEmpty());
     ui->stationNone->setEnabled(!selected.isEmpty());
     ui->stationRectangle->setEnabled(editing() && ready && !inView.isEmpty());
-    state.isStationSelected = !selected.isEmpty();
+    state.isStationSelected = local() ? !localFiles.isEmpty() : !selected.isEmpty();
     state.updatePointInitializationInputState();
     publish();
 }
@@ -233,11 +336,12 @@ static QString checkObservations(const QString &path, const QString &id, const Q
 
 bool PointInitializationInput::prepareStations()
 {
-    if (selected.isEmpty() || !AppState::instance().isStationTimeValid) return false;
+    if (!AppState::instance().isStationTimeValid) return false;
+    if (local() ? localFiles.isEmpty() : selected.isEmpty()) return false;
     auto *parent = ui->centralwidget;
     const auto zone = ui->timeZoneComboBox->currentText().toUtf8();
     const auto dem = ui->elevationInputFileLineEdit->property("fullpath").toString().toUtf8();
-    if (!tools) tools = NinjaMakeTools();
+
     const int count = ui->weatherStationDataTimestepsSpinBox->value();
     years.resize(count);
     months.resize(count);
@@ -256,6 +360,22 @@ bool PointInitializationInput::prepareStations()
         hours[i] = time.time().hour();
         minutes[i] = time.time().minute();
     }
+    files.clear();
+    if (local()) {
+        if (availableStart.isValid() && (start < availableStart || end > availableEnd)) {
+            QMessageBox::warning(parent, "Station dates", "Choose times within the common station observations.");
+            return false;
+        }
+        for (const auto &path : localFiles) {
+            if (!QFileInfo(path).isReadable() || QFileInfo(path).size() == 0) {
+                QMessageBox::warning(parent, "Station files", "Cannot read " + path);
+                return false;
+            }
+            files.append(path.toUtf8());
+        }
+        return true;
+    }
+    if (!tools) tools = NinjaMakeTools();
     int y[] = {years.first(), years.last()}, m[] = {months.first(), months.last()};
     int d[] = {days.first(), days.last()}, h[] = {hours.first(), hours.last()};
     int min[] = {minutes.first(), minutes.last()};
@@ -264,7 +384,6 @@ bool PointInitializationInput::prepareStations()
         return false;
     }
 
-    files.clear();
     directory = std::make_unique<QTemporaryDir>();
     if (!directory->isValid()) {
         QMessageBox::warning(parent, "Station download", directory->errorString());

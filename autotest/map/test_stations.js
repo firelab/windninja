@@ -83,3 +83,43 @@ test('24-hour station plots preserve calm, dry and subzero observations without 
     assert.deepEqual(values('wind_direction', 360), [360, 0]);
     assert.deepEqual(values('precip_intervals'), [0, 0.5]);
 });
+
+test('panning invalidates bulk selection even when the next lookup fails', async () => {
+    const timer = clock();
+    const ui = {stations: {checked: true}, stationStatus: {}};
+    let move, bounds = 'A', rows, success, choices;
+    const map = {
+        addSource() {}, getBounds: () => bounds, setLayoutProperty() {}, addLayer() {},
+        getSource: () => ({setData() {}}),
+        on(event, callback) { if (event === 'moveend') move = callback; }
+    };
+    const bridge = {
+        stationSetup: {active: true, selected: ['A'], revision: 7},
+        stationSetupChanged: {connect() {}},
+        reportStations(version, stations, ok) {
+            rows = Array.from(stations, s => s.id);
+            success = ok;
+        },
+        chooseStations(version, ids) { choices = Array.from(ids); }
+    };
+    const page = viewer(['mapSetup'], {
+        ...timer, element: id => ui[id], document: {addEventListener() {}},
+        maplibregl: {Popup: class { remove() {} }},
+        stationUrl: id => id,
+        fetch: async id => ({ok: id === 'A', json: () => ({
+            STATION: [{STID: 'A', LONGITUDE: -111, LATITUDE: 45}]
+        })})
+    });
+    const select = page.setupStationLayer(map, {features: []}, bridge);
+    await timer.tick();
+    assert.deepEqual(rows, ['A']);
+    bounds = 'B';
+    move();
+    assert.deepEqual(rows, []);
+    select([-112, 44, -110, 46]);
+    assert.deepEqual(choices, []);
+    await timer.tick();
+    assert.equal(success, false);
+    assert.deepEqual(rows, []);
+    assert.deepEqual(bridge.stationSetup.selected, ['A']);
+});

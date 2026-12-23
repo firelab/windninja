@@ -233,7 +233,7 @@ void AppState::updatePointInitializationInputState()
     else if (!isStationTimeValid)
         item->setToolTip(0, "Check station simulation times");
     else if (!isStationSelected)
-        item->setToolTip(0, "Select stations on the map");
+        item->setToolTip(0, "Select map stations or local CSV files");
     else
         item->setToolTip(0, "Valid");
 

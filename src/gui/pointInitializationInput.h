@@ -42,6 +42,7 @@ public:
     PointInitializationInput(Ui::MainWindow *ui, MapBridge *bridge, QObject *parent = nullptr);
     void resetDomain();
     bool prepareStations();
+    QString setLocalFiles(const QStringList &paths);
     NinjaErr makeArmy(NinjaArmyH *army, char **options);
 
 private:
@@ -49,6 +50,9 @@ private:
     void updateSelection();
     void publish();
     bool editing() const;
+    bool local() const { return ui->stationSource->currentIndex() == 1; }
+    QStringList localFiles;
+    QDateTime availableStart, availableEnd;
     void receiveStations(int version, const QVariantList &rows, bool success);
 
     Ui::MainWindow *ui;

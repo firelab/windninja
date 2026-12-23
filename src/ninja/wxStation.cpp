@@ -27,6 +27,7 @@
  *
  *****************************************************************************/
 #include "wxStation.h"
+#include "output_time.h"
 
 wxStation::eStationFormat wxStation::stationFormat = invalidFormat;  
 
@@ -843,7 +844,7 @@ void wxStation::writeStationFile( std::vector<wxStation>StationVect,
     timestream.imbue(std::locale(std::locale::classic(), timeOutputFacet));
     timeOutputFacet->format("%m-%d-%Y_%H%M");
 
-    timestream<<stamp;
+    timestream << stamp << outputTimeOffset(stamp);
 
     if (outFileName.substr(outFileName.size()-4,4)==".csv")
     {
@@ -923,7 +924,7 @@ void wxStation::writeKmlFile( std::vector<wxStation> stations,
     timestream.imbue(std::locale(std::locale::classic(), timeOutputFacet));
     timeOutputFacet->format("%m-%d-%Y_%H%M");
 
-    timestream<<stamp;
+    timestream << stamp << outputTimeOffset(stamp);
 
     const char *demChar = CPLGetBasename(demFileName.c_str());
 
