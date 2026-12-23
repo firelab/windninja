@@ -137,12 +137,12 @@ Foam::logProfileVelocityInletFvPatchVectorField::logProfileVelocityInletFvPatchV
 )
 :
     fixedValueFvPatchVectorField(p, iF, dict, false),
-    UfreeStream_(readScalar(dict.lookup("UfreeStream"))),
-    uDirection_(dict.lookup("uDirection")),
-    inputWindHeight_Veg_(readScalar(dict.lookup("inputWindHeight_Veg"))),
-    z0_(readScalar(dict.lookup("z0"))),
-    Rd_(readScalar(dict.lookup("Rd"))),
-    firstCellHeight_(readScalar(dict.lookup("firstCellHeight"))),
+    UfreeStream_(dict.lookup<scalar>("UfreeStream")),
+    uDirection_(dict.lookup<vector>("uDirection")),
+    inputWindHeight_Veg_(dict.lookup<scalar>("inputWindHeight_Veg")),
+    z0_(dict.lookup<scalar>("z0")),
+    Rd_(dict.lookup<scalar>("Rd")),
+    firstCellHeight_(dict.lookup<scalar>("firstCellHeight")),
     relativeHeight_(0)
 {
     setTerrainHeights();
