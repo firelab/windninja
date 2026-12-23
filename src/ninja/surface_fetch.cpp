@@ -314,7 +314,7 @@ int SurfaceFetch::TestZip()
     {
         VSIUnlink( "unziptmp.zip" );
     }
-    GByte *pabyData[5000];
+    GByte pabyData[3 * 15000] = {};
     VSILFILE *tmp;
     tmp = VSIFOpenL( "/vsizip/unziptmp.zip/one.txt", "w" );
     VSIFWriteL( pabyData, 1, 5000, tmp );
