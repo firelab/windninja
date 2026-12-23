@@ -115,6 +115,10 @@ else()
     message(STATUS "Node.js 18+ unavailable; skipping JavaScript map tests")
 endif()
 
+if(NOT WIN32)
+    add_test(NAME test_srtm_credential_logging COMMAND test_main --run_test=srtm/credential_logging)
+endif()
+
 if(TEST_API)
     add_test(test_capi test_api)
 endif(TEST_API)

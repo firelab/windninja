@@ -29,6 +29,7 @@
 
 #ifdef WITH_LCP_CLIENT
 #include "landfireclient.h"
+#include "sensitive_http.h"
 #include "landfire_priority.h"
 
 #define SIZE (1024)
@@ -157,7 +158,7 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
 
     CPLFree( (void*)pszProduct );
     CPLDebug("LCP_CLIENT", "Submitting LANDFIRE request (priority: %s)", priority.empty() ? "no" : "yes");
-    m_poResult = CPLHTTPFetch( pszUrl, NULL );
+    m_poResult = fetchSensitiveUrl(pszUrl);
     CHECK_HTTP_RESULT("Failed to get download URL.");
 
     if( !m_poResult->pabyData || strstr((const char*)m_poResult->pabyData, "\"success\":\"false\"") )
@@ -195,19 +196,16 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
     int nSize = 0;
     bool downloadReady = false;
     bool downloadFailed = false;
-    CPLDebug("LCP_CLIENT", "m_JobId: %s", m_JobId.c_str());
     pszUrl = CPLStrdup(CPLSPrintf( LF_GET_STATUS_TEMPLATE, m_JobId.c_str() ));
-    CPLDebug("LCP_CLIENT", "Status url: %s", pszUrl);
     do
     {
-        m_poResult = CPLHTTPFetch( pszUrl, NULL );
+        m_poResult = fetchSensitiveUrl(pszUrl);
         CHECK_HTTP_RESULT("Failed to get job status.");
         papszTokens = CSLTokenizeString2( (const char*)m_poResult->pabyData, ",:",
                                           CSLT_HONOURSTRINGS | CSLT_PRESERVEESCAPES |
                                           CSLT_STRIPENDSPACES | CSLT_STRIPLEADSPACES );
         int nTokens = CSLCount( papszTokens );
 
-        CPLDebug("LCP_CLIENT", "papszTokens[3]: %s", papszTokens[3]);
 
         if(EQUAL( papszTokens[5], "Succeeded" )) {
           downloadReady = true;
@@ -216,7 +214,6 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
           downloadFailed = true;
         }
 
-        CPLDebug("LCP_CLIENT", "Attempting to fetch LCP, try %d of %d, jobStatus: %s", i, nMaxTries, papszTokens[3]);
 
         std::string strLCPTest = papszTokens[nTokens - 1];
         strLCPTest.pop_back(); // Removes the last character '}'
@@ -248,7 +245,7 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
      *  Download the landfire model
      *-----------------------------------------------------------------------------*/
     pszUrl = downloadUrl.c_str();
-    m_poResult = CPLHTTPFetch( pszUrl, NULL );
+    m_poResult = fetchSensitiveUrl(pszUrl);
     CHECK_HTTP_RESULT("Failed to get job status.");
 
     nSize = m_poResult->nDataLen;

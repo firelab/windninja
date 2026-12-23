@@ -294,16 +294,12 @@ int NinjaInitialize(const char* typeofrun)
     //CPLSetConfigOption("GDAL_DRIVER_PATH", pszPlugins);
 
     CPLSetConfigOption("NINJA_CLI_SRTM_API_KEY", NINJA_CLI_SRTM_API_KEY);
-    CPLDebug("WINDNINJA", "Setting NINJA_CLI_SRTM_API_KEY=%s", NINJA_CLI_SRTM_API_KEY);
 
     CPLSetConfigOption("NINJA_GUI_SRTM_API_KEY", NINJA_GUI_SRTM_API_KEY);
-    CPLDebug("WINDNINJA", "Setting NINJA_GUI_SRTM_API_KEY=%s", NINJA_GUI_SRTM_API_KEY);
 
     CPLSetConfigOption("GS_SECRET_ACCESS_KEY", GS_SECRET_ACCESS_KEY);
-    CPLDebug("WINDNINJA", "Setting GS_SECRET_ACCESS_KEY=%s", GS_SECRET_ACCESS_KEY);
 
     CPLSetConfigOption("GS_ACCESS_KEY_ID", GS_ACCESS_KEY_ID);
-    CPLDebug("WINDNINJA", "Setting GS_ACCESS_KEY_ID=%s", GS_ACCESS_KEY_ID);
 
 #endif /* defined(FIRELAB_PACKAGE) */
 

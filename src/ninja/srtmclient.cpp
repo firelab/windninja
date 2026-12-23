@@ -28,24 +28,25 @@
  *****************************************************************************/
 
 #include "srtmclient.h"
+#include "sensitive_http.h"
 
 SRTMClient::SRTMClient() : SurfaceFetch()
 {
     if(CPLGetConfigOption("CUSTOM_SRTM_API_KEY", NULL) != NULL)
     {
         APIKey = CPLGetConfigOption("CUSTOM_SRTM_API_KEY", NULL);
-        CPLDebug("SRTM_CLIENT", "Setting a custom SRTM API key to %s", APIKey);
+        CPLDebug("SRTM_CLIENT", "Setting a custom SRTM API key.");
     }
     else if(CPLGetConfigOption("HAVE_CLI_SRTM_API_KEY", NULL) != NULL)
     {
         APIKey = CPLGetConfigOption("HAVE_CLI_SRTM_API_KEY", NULL);
-        CPLDebug("SRTM_CLIENT", "Setting CLI SRTM API key to %s", APIKey);
+        CPLDebug("SRTM_CLIENT", "Setting CLI SRTM API key.");
     }
     else
     { 
         //if a custom key wasn't set, use the one set in cmake_cli.cpp for CLI runs or the defalut key for GUI runs
         APIKey = CPLGetConfigOption("NINJA_GUI_SRTM_API_KEY", NULL);
-        CPLDebug("SRTM_CLIENT", "Setting GUI SRTM API key to %s", APIKey);
+        CPLDebug("SRTM_CLIENT", "Setting GUI SRTM API key.");
     }
     
     xRes = 30.0;
@@ -145,16 +146,14 @@ SURF_FETCH_E SRTMClient::FetchBoundingBox( double *bbox, double resolution,
      *-----------------------------------------------------------------------------*/
     pszUrl = CPLSPrintf( SRTM_REQUEST_TEMPLATE, buffered_bbox[2], buffered_bbox[0], buffered_bbox[3], buffered_bbox[1], APIKey );
     psResult = NULL;
-    psResult = CPLHTTPFetch( pszUrl, NULL );
-    CPLDebug("SRTM_CLIENT", "Request URL: %s", pszUrl);
+    psResult = fetchSensitiveUrl(pszUrl);
 
      /*-----------------------------------------------------------------------------
      *  Check the result of the request
      *-----------------------------------------------------------------------------*/
-    CPLDebug("SRTM_CLIENT", "Response: %s", psResult->pabyData);
     if( !psResult || psResult->nStatus != 0 || psResult->nDataLen < 1 || psResult->pszErrBuf != NULL) 
     {
-        if( strstr( (char*)psResult->pszErrBuf, "HTTP error code : 401" ) )
+        if( psResult && psResult->pszErrBuf && strstr( psResult->pszErrBuf, "HTTP error code : 401" ) )
         {
             CPLError(CE_Failure, CPLE_AppDefined, "Failed to download file, bad API key.");
         }

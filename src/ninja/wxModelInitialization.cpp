@@ -28,6 +28,7 @@
  *****************************************************************************/
 
 #include "wxModelInitialization.h"
+#include "sensitive_http.h"
 
 // #define NC_NOERR        0       /* No Error */
 
@@ -424,8 +425,7 @@ std::string wxModelInitialization::fetchForecast(std::string demFile, int nHours
     std::string urlAddress = "http://";
     urlAddress.append(url);
 
-    CPLHTTPResult *poResult = CPLHTTPFetch( urlAddress.c_str(), NULL );
-    CPLDebug("WINDNINJA", "Forecast URL: %s", urlAddress.c_str());
+    CPLHTTPResult *poResult = fetchSensitiveUrl(urlAddress.c_str());
     if( poResult == NULL )
     {
         CPLHTTPDestroyResult(poResult);
@@ -435,7 +435,7 @@ std::string wxModelInitialization::fetchForecast(std::string demFile, int nHours
     if( poResult->nStatus != 0 )
     {
         CPLHTTPDestroyResult(poResult);
-        throw badForecastFile(poResult->pszErrBuf);
+        throw badForecastFile("Weather forecast download failed.");
     }
 
     if (poResult->pszErrBuf && urlAddress.find("NDFD") != std::string::npos)
@@ -449,8 +449,8 @@ std::string wxModelInitialization::fetchForecast(std::string demFile, int nHours
         urlAddress.replace(pos, toReplace.length(), replacement);
       }
 
-      CPLDebug("WINDNINJA", "New Forecast URL: %s", urlAddress.c_str());
-      poResult = CPLHTTPFetch(urlAddress.c_str(), NULL);
+      CPLHTTPDestroyResult(poResult);
+      poResult = fetchSensitiveUrl(urlAddress.c_str());
 
       if (poResult == NULL)
       {
@@ -460,7 +460,7 @@ std::string wxModelInitialization::fetchForecast(std::string demFile, int nHours
       if (poResult->nStatus != 0)
       {
         CPLHTTPDestroyResult(poResult);
-        throw badForecastFile(poResult->pszErrBuf);
+        throw badForecastFile("Weather forecast download failed.");
       }
     }
 
