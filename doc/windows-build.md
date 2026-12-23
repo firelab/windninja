@@ -1,7 +1,9 @@
 # Windows installer builds
 
 The [Windows build workflow](../.github/workflows/windows-build.yml) runs on
-pushes to `windows-build-automation`. It builds the x64 Release GUI and CLI
+pushes to `master` and `windows-build-automation`, version tags such as `4.0.0`
+or `v4.0.0`, and pull requests targeting `master` or `gui-maplibre`. You can
+also start it manually. It builds and tests the x64 Release GUI and CLI
 with the mass and OpenFOAM momentum solvers, packages them with NSIS, and verifies the installation on
 a separate runner. Download the `windows-installer` artifact from a successful
 run for the installer and its SHA-256 checksum.
@@ -43,7 +45,7 @@ Local packagers who omit that option must provide this prerequisite separately.
 
 ## LANDFIRE priority
 
-The Windows workflow uses the GitHub Actions secret `LF_PRIORITY_CODE` as
+Pull requests build with standard priority. Other Windows workflow runs use the GitHub Actions secret `LF_PRIORITY_CODE` as
 the default for LANDFIRE requests from the GUI and CLI. The workflow checks
 that both binaries contain the configured value. If the secret is absent or
 blank, the build warns and produces a standard-priority installer.
@@ -54,4 +56,5 @@ traces. Keep build directories and network traces private.
 
 Local builds can set `LF_PRIORITY_CODE_FILE` to a file containing the
 single-line code without enabling `FIRELAB_PACKAGE`. Reconfigure after
-changing the file. At runtime, `LF_PRIORITY_CODE` overrides the default.
+changing the file. The legacy CMake variable `LF_PRIORITY_CODE` is used only
+when `FIRELAB_PACKAGE` is enabled and no file is supplied. At runtime, `LF_PRIORITY_CODE` overrides the default.

@@ -1,0 +1,36 @@
+# A successful CLI exit alone can hide an unavailable forecast hour. Isolate
+# each run so a previous download or output cannot satisfy this check.
+string(RANDOM LENGTH 12 run_id)
+set(work "${CMAKE_CURRENT_BINARY_DIR}/files/pastcast-${run_id}")
+file(MAKE_DIRECTORY "${work}")
+file(COPY "${CFG}" "${DATA}/mackay.tif" DESTINATION "${work}")
+execute_process(COMMAND "${CLI}" pastcast_hrrr.cfg WORKING_DIRECTORY "${work}"
+                RESULT_VARIABLE result)
+if(NOT result STREQUAL "0")
+    message(FATAL_ERROR "Historical HRRR simulation failed (${result})")
+endif()
+
+set(output "${work}/PASTCAST-GCP-HRRR-CONUS-3-KM-mackay/20250520T2000")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar tf "${output}/20250520T2000.zip"
+                RESULT_VARIABLE result OUTPUT_VARIABLE members)
+if(NOT result STREQUAL "0")
+    message(FATAL_ERROR "Cannot read the 20 UTC HRRR archive")
+endif()
+string(REPLACE "\r" "" members "${members}")
+string(REPLACE "\n" ";" members "${members}")
+foreach(hour IN ITEMS 20 21)
+    list(FIND members "hrrr.20250520t${hour}z.wrfsfcf00.tif" index)
+    if(index EQUAL -1)
+        message(FATAL_ERROR "Missing HRRR forecast for ${hour} UTC")
+    endif()
+    # Denver is six hours behind UTC on May 20, 2025.
+    math(EXPR local_hour "${hour} - 6")
+    foreach(field IN ITEMS vel ang)
+        set(grid "${output}/mackay_05-20-2025_${local_hour}00_500m_${field}.asc")
+        file(SIZE "${grid}" size)
+        if(size EQUAL 0)
+            message(FATAL_ERROR "Empty output grid ${grid}")
+        endif()
+    endforeach()
+endforeach()
+file(REMOVE_RECURSE "${work}")

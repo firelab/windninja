@@ -214,14 +214,17 @@ endif(ENABLE_GMTED)
 
 option(WITH_LCP_CLIENT "Allow LCP downloading" ON)
 if(WITH_LCP_CLIENT)
-    # Keep the installer default out of compiler command lines. Existing local
-    # builds can still supply -DLF_PRIORITY_CODE instead of a temporary file.
+    # A legacy FIRELAB_PACKAGE build may leave LF_PRIORITY_CODE cached.
+    # Standard builds use only an explicitly configured installer file.
     set(LF_PRIORITY_CODE_FILE "" CACHE FILEPATH "File containing the LANDFIRE installer priority code")
     mark_as_advanced(LF_PRIORITY_CODE_FILE)
+    set(lf_code "")
     if(LF_PRIORITY_CODE_FILE)
-        file(READ "${LF_PRIORITY_CODE_FILE}" LF_PRIORITY_CODE)
+        file(READ "${LF_PRIORITY_CODE_FILE}" lf_code)
+    elseif(FIRELAB_PACKAGE)
+        set(lf_code "${LF_PRIORITY_CODE}")
     endif()
-    string(STRIP "${LF_PRIORITY_CODE}" lf_code)
+    string(STRIP "${lf_code}" lf_code)
     if(lf_code MATCHES "[\r\n]")
         message(FATAL_ERROR "LANDFIRE priority code must be a single line")
     endif()

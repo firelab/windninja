@@ -308,6 +308,7 @@ if(TARGET WindNinja_cli)
                      -P "${CMAKE_CURRENT_SOURCE_DIR}/test_mass_solver_selection.cmake")
 endif()
 if(RUN_CFG_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     message(STATUS "Generating cli tests...")
     file(GLOB cfgtests ${PROJECT_SOURCE_DIR}/autotest/config/pass/*.cfg)
     message(STATUS "GLOB: ${cfgtests}")
@@ -318,15 +319,22 @@ if(RUN_CFG_TESTS)
         file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/autotest/config/pass/${base})
         file(COPY ${cfgtest} DESTINATION ${PROJECT_BINARY_DIR}/autotest/config/pass/${base})
         message(STATUS "COMMAND ${PROJECT_BINARY_DIR}/autotest/pc ${PROJECT_BINARY_DIR}/autotest/config/pass/${base}/${base}.cfg elevation_file")
-        execute_process(WORKING_DIRECTORY . COMMAND python ${PROJECT_SOURCE_DIR}/autotest/config/pef.py ${PROJECT_BINARY_DIR}/autotest/config/pass/${base}/${base}.cfg elevation_file
+        execute_process(WORKING_DIRECTORY . COMMAND "${Python3_EXECUTABLE}" ${PROJECT_SOURCE_DIR}/autotest/config/pef.py ${PROJECT_BINARY_DIR}/autotest/config/pass/${base}/${base}.cfg elevation_file
                                 OUTPUT_VARIABLE ELEV_FILE
                                 OUTPUT_STRIP_TRAILING_WHITESPACE)
         string(STRIP ${ELEV_FILE} ELEV_FILE)
         file(COPY ${PROJECT_SOURCE_DIR}/data/${ELEV_FILE} DESTINATION
              ${PROJECT_BINARY_DIR}/autotest/config/pass/${base})
         message(STATUS "Copying elevation file: ${ELEV_FILE}")
-        add_test(NAME cfg_${base} COMMAND WindNinja_cli ${PROJECT_BINARY_DIR}/autotest/config/pass/${base}/${base}.cfg
-                 WORKING_DIRECTORY ${PROJECT_BINARY_DIR}/autotest/config/pass/${base})
+        if(base STREQUAL "pastcast_hrrr")
+            add_test(NAME cfg_pastcast_hrrr COMMAND "${CMAKE_COMMAND}"
+                     "-DCLI=$<TARGET_FILE:WindNinja_cli>" "-DCFG=${cfgtest}"
+                     "-DDATA=${PROJECT_SOURCE_DIR}/data"
+                     -P "${CMAKE_CURRENT_SOURCE_DIR}/test_pastcast_hrrr.cmake")
+        else()
+            add_test(NAME cfg_${base} COMMAND WindNinja_cli ${PROJECT_BINARY_DIR}/autotest/config/pass/${base}/${base}.cfg
+                     WORKING_DIRECTORY ${PROJECT_BINARY_DIR}/autotest/config/pass/${base})
+        endif()
         set_tests_properties(cfg_${base} PROPERTIES ENVIRONMENT
                              "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
         message(STATUS "Adding CLI test cfg_${base} for ${cfgtest}")
