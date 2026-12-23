@@ -39,6 +39,10 @@ for threads in 1 2; do
         cd "$out"
         "$cli" run.cfg 2>&1 | tee run.log
         grep -q 'Sampling at requested output height' run.log
+        if compgen -G "missoula_valley_*.tif" >/dev/null; then
+            echo "Unexpected GeoTIFF output in ASCII-only run" >&2
+            exit 1
+        fi
         grep -Eq "^nProcs[[:space:]]*:[[:space:]]*$threads$" NINJAFOAM_*/log.simpleFoam
         for field in vel ang; do
             grid=(*_"$field".asc)

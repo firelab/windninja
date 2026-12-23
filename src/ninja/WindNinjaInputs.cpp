@@ -304,6 +304,12 @@ WindNinjaInputs::WindNinjaInputs(const WindNinjaInputs &rhs)
     geoTiffResolution = rhs.geoTiffResolution;
     geoTiffUnits = rhs.geoTiffUnits;
 
+    huvwSuffix = rhs.huvwSuffix;
+    huvwOutFlag = rhs.huvwOutFlag;
+    huvwTifFile = rhs.huvwTifFile;
+    huvw0OutFlag = rhs.huvw0OutFlag;
+    huvw0TifFile = rhs.huvw0TifFile;
+
     wxModelShpOutFlag = rhs.wxModelShpOutFlag;
     wxModelAsciiOutFlag = rhs.wxModelAsciiOutFlag;
     wxModelGeoTiffOutFlag = rhs.wxModelGeoTiffOutFlag;
@@ -530,6 +536,12 @@ WindNinjaInputs &WindNinjaInputs::operator=(const WindNinjaInputs &rhs)
       geoTiffFile = rhs.geoTiffFile;
       geoTiffResolution = rhs.geoTiffResolution;
       geoTiffUnits = rhs.geoTiffUnits;
+
+      huvwSuffix = rhs.huvwSuffix;
+      huvwOutFlag = rhs.huvwOutFlag;
+      huvwTifFile = rhs.huvwTifFile;
+      huvw0OutFlag = rhs.huvw0OutFlag;
+      huvw0TifFile = rhs.huvw0TifFile;
 
       wxModelShpOutFlag = rhs.wxModelShpOutFlag;
       wxModelAsciiOutFlag = rhs.wxModelAsciiOutFlag;
