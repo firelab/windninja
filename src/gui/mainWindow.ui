@@ -2361,6 +2361,20 @@ p, li { white-space: pre-wrap; }
                   </layout>
                  </item>
                  <item>
+                  <widget class="QComboBox" name="stationSource">
+                   <item><property name="text"><string>Download stations from map</string></property></item>
+                   <item><property name="text"><string>Use local station CSV files</string></property></item>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="openStationFiles">
+                   <property name="text"><string>Choose station CSV files…</string></property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QListWidget" name="localStationList"/>
+                 </item>
+                 <item>
                   <widget class="QPushButton" name="selectMapStations">
                    <property name="text">
                     <string>Select wx stations from map</string>

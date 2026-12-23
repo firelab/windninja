@@ -38,6 +38,7 @@ else(WIN32 OR APPLE)
 endif(WIN32 OR APPLE)
 
 set(TEST_SOURCES test_main.cpp
+                 test_station_inputs.cpp
                  test_contain.cpp
                  test_srtm.cpp
                  test_gdal_fetch.cpp
@@ -87,6 +88,9 @@ if(TEST_API)
 endif(TEST_API)
 
 enable_testing()
+
+add_test(NAME test_station_inputs COMMAND test_main --run_test=station_inputs)
+set_tests_properties(test_station_inputs PROPERTIES LABELS map ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
 
 add_test(NAME test_fgbz_output COMMAND test_main --run_test=fgbz)
 set_tests_properties(test_fgbz_output PROPERTIES LABELS map)

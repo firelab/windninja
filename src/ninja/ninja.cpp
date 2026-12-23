@@ -29,6 +29,7 @@
 
 #include "ninja.h"
 #include "huvw_output.h"
+#include "output_time.h"
 
 extern boost::local_time::tz_database globalTimeZoneDB;
 
@@ -5415,6 +5416,9 @@ void ninja::set_outputFilenames(double& meshResolution,
 
 
     timeAppend = timestream.str();
+    const auto offset = outputTimeOffset(input.ninjaTime);
+    if (!timeAppend.empty() && !offset.empty())
+        timeAppend = timeAppend.substr(0, timeAppend.size() - 1) + offset + "_";
     ostringstream wxModelTimestream;
     boost::local_time::local_time_facet* wxModelOutputFacet;
     wxModelOutputFacet = new boost::local_time::local_time_facet();
@@ -5423,7 +5427,7 @@ void ninja::set_outputFilenames(double& meshResolution,
     if( input.initializationMethod == WindNinjaInputs::wxModelInitializationFlag ||
         input.initializationMethod == WindNinjaInputs::foamWxModelInitializationFlag )
     {
-        wxModelTimestream << input.ninjaTime;
+        wxModelTimestream << input.ninjaTime << offset;
     }
     wxModelTimeAppend = wxModelTimestream.str();
 

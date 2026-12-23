@@ -17,7 +17,7 @@ add_executable(test_gui
 target_include_directories(test_gui PRIVATE "${gui_dir}")
 target_link_libraries(test_gui PRIVATE Qt6::Test Qt6::WebEngineWidgets Qt6::WebChannel ninja GDAL::GDAL)
 
-foreach(test IN ITEMS domainSelection demPreview stationSelection stationTimes
+foreach(test IN ITEMS domainSelection demPreview stationSelection stationTimes localStationFiles
                       downloadedForecast timestepMetadata timestepPicker)
     add_test(NAME gui_${test} COMMAND test_gui ${test})
     set_tests_properties(gui_${test} PROPERTIES LABELS "gui;map" TIMEOUT 60
