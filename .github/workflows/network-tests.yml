@@ -21,7 +21,7 @@ jobs:
         run: scripts/build_deps_ubuntu_2204.sh
       - name: Build CLI and integration tests
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DSKIP_GETDATE=ON \
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DPHONE_HOME_QUERIES=OFF -DSKIP_GETDATE=ON \
             -DDISABLE_THREDDS_UPDATE=ON -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON \
             -DNINJA_CLI=ON -DNINJA_GUI=OFF
           cmake --build build --parallel 4 --target WindNinja_cli test_main
@@ -29,3 +29,12 @@ jobs:
         env:
           WINDNINJA_DATA: ${{ github.workspace }}/data
         run: ctest --test-dir build --no-tests=error --output-on-failure --timeout 600 -L network -LE excluded_service
+
+      - name: Upload test diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: weather-test-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: build/Testing/Temporary/Last*.log

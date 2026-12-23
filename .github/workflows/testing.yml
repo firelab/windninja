@@ -29,13 +29,11 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        env:
-          INSTALL_OPENFOAM: 'OFF'
         run: scripts/build_deps_ubuntu_2204.sh
       - name: Configure
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-            -DSUPRESS_WARNINGS=ON -DSKIP_GETDATE=ON -DDISABLE_THREDDS_UPDATE=ON \
+            -DPHONE_HOME_QUERIES=OFF -DSUPRESS_WARNINGS=ON -DSKIP_GETDATE=ON -DDISABLE_THREDDS_UPDATE=ON \
             -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON -DOPENMP_SUPPORT=ON \
             -DWITH_LCP_CLIENT=ON -DNINJA_CLI=ON -DNINJAFOAM=ON -DNINJA_GUI=ON -DNODE_EXECUTABLE="$(command -v node)"
       - name: Build
@@ -45,3 +43,21 @@ jobs:
         run: |
           ctest --test-dir build -L map -N | grep test_fgbz_reader
           ctest --test-dir build --no-tests=error --output-on-failure --timeout 600 -LE network
+
+      - name: Verify the installed CLI and run OpenFOAM with one and two processes
+        timeout-minutes: 15
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/install"
+          bash scripts/ci/verify-linux.sh "$RUNNER_TEMP/install" "$RUNNER_TEMP/foam"
+
+      - name: Upload test diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-test-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            build/Testing/Temporary/Last*.log
+            ${{ runner.temp }}/foam/run-*/run.log
+            ${{ runner.temp }}/foam/run-*/NINJAFOAM_*/log.*

@@ -35,6 +35,7 @@ set(TEST_SOURCES test_main.cpp
                  test_array2d.cpp
                  test_timezone.cpp
                  test_init.cpp
+                 test_huvw_copy.cpp
                  #test_input_points.cpp
                  test_buffer_grid.cpp
                  test_ninjaunits.cpp
@@ -134,6 +135,7 @@ set_tests_properties(test_timezone_denver_archive_hours PROPERTIES ENVIRONMENT "
 
 # init Test Suite
 add_test(NAME test_init_gdal COMMAND test_main --run_test=init/gdal)
+add_test(NAME test_huvw_copy COMMAND test_main --run_test=huvw_copy)
 
 # buffer_grid Test Suite
 add_test(NAME test_buffer_grid_init COMMAND test_main --run_test=buffer_grid/init_and_set)

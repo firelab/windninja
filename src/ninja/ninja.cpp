@@ -170,8 +170,9 @@ ninja::ninja(const ninja &rhs)
     shade=NULL;
     solar=NULL;
 
-    pHuvwDS = rhs.pHuvwDS;
-    pHuvw0DS - rhs.pHuvw0DS;
+    // The diurnal pass creates and releases its own output datasets.
+    pHuvwDS = nullptr;
+    pHuvw0DS = nullptr;
 }
 
 /**
@@ -192,8 +193,6 @@ ninja &ninja::operator=(const ninja &rhs)
         TurbulenceGrid = rhs.TurbulenceGrid;
         colMaxGrid = rhs.colMaxGrid;
 #endif
-        pHuvwDS = rhs.pHuvwDS;
-        pHuvw0DS = rhs.pHuvw0DS;
 
         outputSpeedArray=rhs.outputSpeedArray;
         outputDirectionArray = rhs.outputDirectionArray;
