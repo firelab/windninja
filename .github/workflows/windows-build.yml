@@ -308,13 +308,18 @@ jobs:
                    -replace '^write_ascii_output .*', 'write_ascii_output = true'
               } | Set-Content $cfg
             Add-Content $cfg "output_path = $out"
+            $started = Get-Date
             & "$root\bin\WindNinja_cli.exe" $cfg | Tee-Object -FilePath "$out\run.log"
             if ($LASTEXITCODE) {
+              $status = '0x{0:X8}' -f $LASTEXITCODE
+              Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=$started} -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match 'WindNinja_cli' } |
+                Select-Object -ExpandProperty Message
               Get-ChildItem $examples -Recurse -Filter 'log.*' | ForEach-Object {
                 Write-Host $_.FullName
                 Get-Content $_ -Tail 25
               }
-              throw "OpenFOAM failed with $threads process(es)"
+              throw "OpenFOAM failed with $threads process(es), CLI exit code $status"
             }
             if (!(Select-String -Quiet -Path "$out\run.log" -Pattern 'Sampling at requested output height')) {
               throw 'OpenFOAM did not reach output sampling'
