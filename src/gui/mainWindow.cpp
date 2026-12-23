@@ -48,8 +48,6 @@ MainWindow::MainWindow(QWidget *parent)
     serverBridge = new ServerBridge();
     serverBridge->checkMessages();
 
-    QString dataPath = QString::fromUtf8(CPLGetConfigOption("WINDNINJA_DATA", ""));
-    QString mapPath = QDir(dataPath).filePath("map.html");
     webEngineView = new QWebEngineView(ui->mapPanelWidget);
     webEngineView->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, true);
     webEngineView->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
@@ -59,16 +57,14 @@ MainWindow::MainWindow(QWidget *parent)
     webChannel->registerObject(QStringLiteral("bridge"), mapBridge);
     webEngineView->page()->setWebChannel(webChannel);
 
-    QUrl url("qrc:///map.html");
-    webEngineView->setUrl(url);
-    QVBoxLayout *layout = new QVBoxLayout();
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(webEngineView);
-    ui->mapPanelWidget->setLayout(layout);
-    menuBar = new MenuBar(ui, webEngineView, this);
-    surfaceInput = new SurfaceInput(ui, webEngineView, this);
+    webEngineView->setUrl(QUrl("qrc:///map/index.html"));
+    auto *mapLayout = new QVBoxLayout(ui->mapPanelWidget);
+    mapLayout->setContentsMargins(0, 0, 0, 0);
+    mapLayout->addWidget(webEngineView);
+    menuBar = new MenuBar(ui, mapBridge, this);
+    surfaceInput = new SurfaceInput(ui, mapBridge, this);
     domainAverageInput = new DomainAverageInput(ui, this);
-    pointInitializationInput = new PointInitializationInput(ui, webEngineView, this);
+    pointInitializationInput = new PointInitializationInput(ui, mapBridge, this);
     weatherModelInput = new WeatherModelInput(ui, this);
     outputs = new Outputs(ui, this);
 
@@ -138,15 +134,13 @@ MainWindow::MainWindow(QWidget *parent)
     QString version(NINJA_VERSION_STRING);
     version = "Welcome to WindNinja " + version;
     writeToConsole(version, Qt::blue);
-    writeToConsole("WINDNINJA_DATA=" + dataPath);
+    writeToConsole("WINDNINJA_DATA=" + QString::fromUtf8(CPLGetConfigOption("WINDNINJA_DATA", "")));
 
     state.setState();
 }
 
 MainWindow::~MainWindow()
 {
-    webEngineView->deleteLater();
-
     delete serverBridge;
     delete ui;
 }
@@ -169,20 +163,12 @@ void MainWindow::updateProgressMessage(const QString message)
 
 void MainWindow::updateProgressValue(int run, int progress)
 {
-    // update the stored progress value for the current run
-    if( runProgress[run] > progress )
-    {
-        // if the stored progress is bigger than what we are seeing in the currently emitted progress
-        // ignore it. This happens for pointInitialization, when the match points is iterating,
-        // sometimes its next solution is worse and then it would make the progress bar go backwards
-        // by ignoring it, the progress bar just stays where it is
-        runProgress[run] = runProgress[run];
-    }
-    else
-    {
-        // otherwise, store the progress for the current run
-        runProgress[run] = progress;
-    }
+    // Queued solver notifications may arrive after finishedSolve clears the batch.
+    if (run < 0 || static_cast<size_t>(run) >= runProgress.size())
+        return;
+    if (progress < runProgress[run])
+        return;
+    runProgress[run] = progress;
 
     // update the total progress value
     // calculate the total progress from scratch each time, summing up the progress from each run
@@ -317,9 +303,7 @@ void MainWindow::connectSignals()
 
     connect(menuBar, &MenuBar::writeToConsoleSignal, this, &MainWindow::writeToConsole);
     connect(surfaceInput, &SurfaceInput::writeToConsoleSignal, this, &MainWindow::writeToConsole, Qt::QueuedConnection);
-    connect(pointInitializationInput, &PointInitializationInput::writeToConsoleSignal, this, &MainWindow::writeToConsole, Qt::QueuedConnection);
     connect(weatherModelInput, &WeatherModelInput::writeToConsoleSignal, this, &MainWindow::writeToConsole, Qt::QueuedConnection);
-    connect(mapBridge, &MapBridge::writeToConsoleSignal, this, &MainWindow::writeToConsole, Qt::QueuedConnection);
 
     connect(ui->massSolverCheckBox, &QCheckBox::toggled, this, &MainWindow::massSolverCheckBoxToggled);
     connect(ui->momentumSolverCheckBox, &QCheckBox::toggled, this, &MainWindow::momentumSolverCheckBoxToggled);
@@ -331,8 +315,10 @@ void MainWindow::connectSignals()
     connect(ui->outputDirectoryOpenButton, &QPushButton::clicked, this, &MainWindow::outputDirectoryOpenButtonClicked);
     connect(ui->treeWidget, &QTreeWidget::itemSelectionChanged, this, &MainWindow::treeWidgetItemSelectionChanged);
 
+    connect(ui->timeZoneComboBox, &QComboBox::currentTextChanged, mapBridge, &MapBridge::setTimeZone);
+    mapBridge->setTimeZone(ui->timeZoneComboBox->currentText());
     connect(mapBridge, &MapBridge::boundingBoxReceived, surfaceInput, &SurfaceInput::boundingBoxReceived);
-    connect(surfaceInput, &SurfaceInput::updateTreeView, pointInitializationInput, &PointInitializationInput::updateTreeView);
+    connect(surfaceInput, &SurfaceInput::updateTreeView, pointInitializationInput, &PointInitializationInput::resetDomain);
     connect(surfaceInput, &SurfaceInput::updateTreeView, weatherModelInput, &WeatherModelInput::updateTreeView);
     connect(webEngineView, &QWebEngineView::loadFinished, this, &MainWindow::readSettings);
 
@@ -340,9 +326,7 @@ void MainWindow::connectSignals()
     connect(this, &MainWindow::updateDirunalState, &AppState::instance(), &AppState::updateDiurnalInputState);
     connect(this, &MainWindow::updateStabilityState, &AppState::instance(), &AppState::updateStabilityInputState);
 
-    connect(mapBridge, &MapBridge::mapLayersLoadingFinishedSignal, menuBar, &MenuBar::mapVisualizationLoadFinished);
-    connect(mapBridge, &MapBridge::loadMapLayersSignal, menuBar, &MenuBar::loadMapVisualizationActionTriggered);
-    connect(mapBridge, &MapBridge::captureMapSnapshotSignal, this, &MainWindow::captureMapSnapshot);
+    connect(menuBar, &MenuBar::snapshotRequested, this, &MainWindow::captureMapSnapshot);
 }
 
 int MainWindow::countNumCores()
@@ -382,7 +366,8 @@ void MainWindow::cancelSolve()
 
 void MainWindow::treeWidgetItemSelectionChanged()
 {
-    webEngineView->page()->runJavaScript("stopRectangleDrawing();");
+    ui->elevationInputTypePushButton->setChecked(false);
+    mapBridge->setDrawing(false);
 
     int column = ui->treeWidget->currentColumn();
     int pageIndex = ui->treeWidget->selectedItems().first()->data(column, Qt::UserRole).toInt(); // assume 0 since no multi selection
@@ -525,6 +510,9 @@ void MainWindow::solveButtonClicked()
 {
     AppState& state = AppState::instance();
 
+    if (state.isPointInitializationValid && !pointInitializationInput->prepareStations())
+        return;
+
     maxProgress = 100;
     //progressDialog = new QProgressDialog("Initializing Runs...", "Cancel", 0, maxProgress, ui->centralwidget);
     progressDialog = new QProgressDialog(ui->centralwidget);
@@ -624,182 +612,8 @@ void MainWindow::solveButtonClicked()
     {
         initializationMethod = "point";
 
-        NinjaToolsH* ninjaTools = NinjaMakeTools();
-
-        ninjaErr = NinjaSetToolsComMessageHandler(ninjaTools, &comMessageHandler, this, papszOptions);
-        if(ninjaErr != NINJA_SUCCESS)
-        {
-            qDebug() << "NinjaSetToolsComMessageHandler(): ninjaErr =" << ninjaErr;
-        }
-
-        QVector<QString> stationFiles = pointInitializationInput->getStationFiles();
-        QString DEMTimeZone = ui->timeZoneComboBox->currentText();
-        QByteArray timeZoneBytes = ui->timeZoneComboBox->currentText().toUtf8();
-
-        std::vector<QByteArray> stationFilesBytes;
-        stationFilesBytes.reserve(stationFiles.size());
-        std::vector<const char*> stationFileNames;
-        stationFileNames.reserve(stationFiles.size());
-        for (int i = 0; i < stationFiles.size(); i++)
-        {
-            stationFilesBytes.push_back(stationFiles[i].toUtf8());
-            stationFileNames.push_back(stationFilesBytes.back().constData());
-        }
-
-        QString DEMPath = ui->elevationInputFileLineEdit->property("fullpath").toString();
-        bool momentumFlag = ui->momentumSolverCheckBox->isChecked();
-
-        if(ui->pointInitializationTreeView->property("timeSeriesFlag").toBool())
-        {
-            CPLDebug("STATION_FETCH", "Time Series option selected...");
-
-            QDateTime start = ui->weatherStationDataStartDateTimeEdit->dateTime();
-            QDateTime end   = ui->weatherStationDataEndDateTimeEdit->dateTime();
-
-            QVector<int> year   = { start.date().year(),   end.date().year() };
-            QVector<int> month  = { start.date().month(),  end.date().month() };
-            QVector<int> day    = { start.date().day(),    end.date().day() };
-            QVector<int> hour   = { start.time().hour(),   end.time().hour() };
-            QVector<int> minute = { start.time().minute(), end.time().minute() };
-
-            int nTimeSteps = ui->weatherStationDataTimestepsSpinBox->value();
-
-            QVector<int> outYear(nTimeSteps);
-            QVector<int> outMonth(nTimeSteps);
-            QVector<int> outDay(nTimeSteps);
-            QVector<int> outHour(nTimeSteps);
-            QVector<int> outMinute(nTimeSteps);
-
-            if(nTimeSteps == 1)
-            {
-                CPLDebug("STATION_FETCH", "USER WANTS 1 STEP, USING START TIME...");
-
-                int startYear = year[0];
-                int startMonth = month[0];
-                int startDay = day[0];
-                int startHour = hour[0];
-                int startMinute = minute[0];
-
-                int endYear, endMonth, endDay, endHour, endMinute;
-
-                ninjaErr = NinjaGenerateSingleTimeObject(
-                    ninjaTools,
-                    startYear, startMonth, startDay, startHour, startMinute,
-                    timeZoneBytes.constData(),
-                    &endYear, &endMonth, &endDay, &endHour, &endMinute
-                    );
-                if(ninjaErr != NINJA_SUCCESS)
-                {
-                    qDebug() << "NinjaGenerateSingleTimeObject: ninjaErr =" << ninjaErr;
-                }
-
-                outYear[0] = endYear;
-                outMonth[0] = endMonth;
-                outDay[0] = endDay;
-                outHour[0] = endHour;
-                outMinute[0] = endMinute;
-            }
-            else
-            {
-                CPLDebug("STATION_FETCH", "USING TIME LIST...");
-
-                ninjaErr = NinjaGetTimeList(
-                    ninjaTools,
-                    year.data(), month.data(), day.data(),
-                    hour.data(), minute.data(),
-                    outYear.data(), outMonth.data(), outDay.data(),
-                    outHour.data(), outMinute.data(),
-                    nTimeSteps, timeZoneBytes.data()
-                );
-                if(ninjaErr != NINJA_SUCCESS)
-                {
-                    qDebug() << "NinjaGetTimeList: ninjaErr =" << ninjaErr;
-                }
-            }
-
-            if(ninjaErr == NINJA_SUCCESS)
-            {
-                CPLDebug("STATION_FETCH", "TIME LIST GENERATED...");
-
-                numNinjas = ui->weatherStationDataTimestepsSpinBox->value();
-
-                ninjaErr = NinjaMakePointArmy( ninjaArmy,
-                    outYear.data(), outMonth.data(), outDay.data(),
-                    outHour.data(), outMinute.data(), nTimeSteps,
-                    DEMTimeZone.toUtf8().data(), stationFileNames.data(),
-                    stationFileNames.size(), DEMPath.toUtf8().data(),
-                    true, momentumFlag, papszOptions
-                    );
-                if(ninjaErr != NINJA_SUCCESS)
-                {
-                    qDebug() << "NinjaMakePointArmy: ninjaErr =" << ninjaErr;
-                }
-            }
-
-            if(ninjaErr != NINJA_SUCCESS)
-            {
-                // do cleanup before the return, similar to finishedSolve()
-
-//                ninjaErr = NinjaDestroyTools(ninjaTools, papszOptions);
-//                if(ninjaErr != NINJA_SUCCESS)
-//                {
-//                    printf("NinjaDestroyTools: ninjaErr = %d\n", ninjaErr);
-//                }
-            }
-        }
-        else
-        {
-            CPLDebug("STATION_FETCH", "USING CURRENT/LATEST TIME DATA...");
-
-            int year, month, day, hour, minute;
-            QDateTime date = ui->weatherStationDataLabel->property("simulationTime").toDateTime();
-            year = date.date().year();
-            month = date.date().month();
-            day = date.date().day();
-            hour = date.time().hour();
-            minute = date.time().minute();
-
-            int outYear, outMonth, outDay, outHour, outMinute;
-
-            ninjaErr = NinjaGenerateSingleTimeObject(
-                ninjaTools,
-                year, month, day, hour, minute,
-                timeZoneBytes.constData(),
-                &outYear, &outMonth, &outDay, &outHour, &outMinute
-                );
-            if (ninjaErr != NINJA_SUCCESS)
-            {
-                qDebug() << "NinjaGenerateSingleTimeObject: ninjaErr =" << ninjaErr;
-            }
-
-            QVector<int> yearVec   = { outYear };
-            QVector<int> monthVec  = { outMonth };
-            QVector<int> dayVec    = { outDay };
-            QVector<int> hourVec   = { outHour };
-            QVector<int> minuteVec = { outMinute };
-
-            numNinjas = 1;
-            int nTimeSteps = 1;
-
-            if(ninjaErr == NINJA_SUCCESS)
-            {
-                CPLDebug("STATION_FETCH", "TIME LIST GENERATED...");
-
-                ninjaErr = NinjaMakePointArmy( ninjaArmy,
-                    yearVec.data(), monthVec.data(), dayVec.data(),
-                    hourVec.data(), minuteVec.data(), nTimeSteps,
-                    DEMTimeZone.toUtf8().data(),
-                    stationFileNames.data(),
-                    static_cast<int>(stationFileNames.size()),
-                    DEMPath.toUtf8().data(),
-                    true, momentumFlag, papszOptions
-                );
-                if(ninjaErr != NINJA_SUCCESS)
-                {
-                    qDebug() << "NinjaMakePointArmy ninjaErr =" << ninjaErr;
-                }
-            }
-        }
+        numNinjas = ui->weatherStationDataTimestepsSpinBox->value();
+        ninjaErr = pointInitializationInput->makeArmy(ninjaArmy, papszOptions);
     }
     else if(state.isWeatherModelInitializationValid)
     {
@@ -1437,51 +1251,19 @@ void MainWindow::finishedSolve()
     // get the return value of the QtConcurrent::run() function
     int result = futureWatcher->future().result();
 
-    // ninjaCom handles most of the progress dialog, cli, and console window messaging now
-    if( result == 1 ) // simulation properly finished
-    {
-        progressDialog->setLabelText("Rendering map layers...");
-        progressDialog->setCancelButtonText("Cancel");
-        progressDialog->setRange(0, 0);
-
-        if(numNinjas > 5)
-        {
-            QMessageBox::information(
-                this,
-                "Loading Map Layers",
-                "The simulation has completed successfully.\n\n"
-                "Only the last five simulations will be loaded onto the map to maintain performance. "
-                "You can load additional simulations by clicking the + button on the map.\n\n"
-                "Click OK to begin loading the map layers."
-            );
-
-            numNinjas = 5;
-        }
-
-        qDebug() << "Finished with simulations";
-        writeToConsole("Finished with simulations", Qt::darkGreen);
-    }
-    //else if( result == NINJA_E_CANCELLED ) // the proper way to do this, but checking progressDialog->wasCanceled() seems way safer
-    else if( progressDialog->wasCanceled() ) // simulation was cancelled
-    {
-        progressDialog->setValue(maxProgress);
-        progressDialog->setCancelButtonText("Close");
-    }
-    else // simulation ended in some known error
-    {
-        progressDialog->setValue(maxProgress);
-        progressDialog->setCancelButtonText("Close");
-    }
-
     disconnect(progressDialog, SIGNAL(canceled()), this, SLOT(cancelSolve()));
+    if (result == 1 && !progressDialog->wasCanceled())
+    {
+        writeToConsole("Finished with simulations", Qt::darkGreen);
+        if (ui->mapVisualizationCheckBox->isChecked())
+            plotOutputs();
+        progressDialog->setLabelText(tr("Simulation complete."));
+    }
+    progressDialog->setValue(maxProgress);
+    progressDialog->setCancelButtonText(tr("Close"));
 
     ui->outputDirectoryOpenButton->setDisabled(false);
     outputDir.setPath(ui->outputDirectoryLineEdit->text());
-
-    // one more process to do after finishedSolve() stuff
-    disconnect(mapBridge, &MapBridge::mapLayersLoadingFinishedSignal, menuBar, &MenuBar::mapVisualizationLoadFinished);
-    connect(mapBridge, &MapBridge::mapLayersLoadingFinishedSignal, this, &MainWindow::finishedLoadingMap, Qt::UniqueConnection);
-    plotOutputs();
 
     char **papszOptions = nullptr;
     int ninjaErr = NinjaDestroyArmy(ninjaArmy, papszOptions);
@@ -1498,112 +1280,35 @@ void MainWindow::finishedSolve()
 
 void MainWindow::plotOutputs()
 {
-    // get the return value of the QtConcurrent::run() function
-    int result = futureWatcher->future().result();
-
-    if(result == 1 && !progressDialog->wasCanceled() && ui->mapVisualizationCheckBox->isChecked() == true)
+    int numRuns = 0;
+    char **files = nullptr;
+    char **stationFiles = nullptr;
+    char **weatherFiles = nullptr;
+    ninjaErr = NinjaGetMapVisualizationFilenames(ninjaArmy, &numRuns, &files, &stationFiles, &weatherFiles, nullptr);
+    if (ninjaErr != NINJA_SUCCESS)
     {
-        // enable QWebInspector for degugging the google maps widget
-        if(CSLTestBoolean(CPLGetConfigOption("ENABLE_QWEBINSPECTOR", "NO")))
-        {
-            QWidget* inspectorWindow = new QWidget(this);
-            inspectorWindow->setWindowTitle("Web Inspector - Developer Tools");
-            inspectorWindow->setMinimumSize(800, 600);
+        writeToConsole(tr("Could not retrieve map output filenames."), Qt::red);
+        return;
+    }
 
-            QWebEngineView* inspectorView = new QWebEngineView(inspectorWindow);
-            inspectorView->page()->setInspectedPage(webEngineView->page());
-
-            QVBoxLayout* layout = new QVBoxLayout(inspectorWindow);
-            layout->addWidget(inspectorView);
-            layout->setContentsMargins(0, 0, 0, 0);
-
-            inspectorWindow->show();
-        }
-
-        // vars to be filled
-        int numRuns = 0;
-        char **fgbzFilenames = NULL;
-        char **stationKmlFilenames = NULL;
-        char **weatherModelFgbzFilenames = NULL;
-
-        char **papszOptions = nullptr;
-        ninjaErr = NinjaGetMapVisualizationFilenames(ninjaArmy, &numRuns, &fgbzFilenames, &stationKmlFilenames, &weatherModelFgbzFilenames, papszOptions);
-        if(ninjaErr != NINJA_SUCCESS)
-        {
-            printf("NinjaGetMapVisualizationFilenames: ninjaErr = %d\n", ninjaErr);
-        }
-
-        for(int i = 0; i < numNinjas; i++)
-        {
-            // plot the output fgbz of the run
-            QString outFileStr = QString::fromStdString(fgbzFilenames[(numRuns - 1) - i]);
-            qDebug() << "fgbz outFile =" << outFileStr;
-
-            webEngineView->page()->runJavaScript("clearWindNinjaOutputTree();");
-            webEngineView->page()->runJavaScript("clearInitializationOutputTree();");
-            webEngineView->page()->runJavaScript("clearStationOutputTree();");
-            webEngineView->page()->runJavaScript("clearUnknownOutputTree();");
-            QString filePath = QUrl::fromLocalFile(outFileStr).toString();
-            QFileInfo info(outFileStr);
-            QString fileName = info.fileName();
-            //qDebug() << "file url =" << filePath;
-            QString jsCall = QString("loadSimulation('%1', '%2');").arg(filePath, fileName);
-
-            webEngineView->page()->runJavaScript(jsCall);
-
-            // if it is a point initialization run, and station kmls were created for the run,
-            // then plot the station kmls of the run
-            if(ui->pointInitializationGroupBox->isChecked() && ui->pointInitializationWriteStationKMLCheckBox->isChecked())
-            {
-                QString outFileStr = QString::fromStdString(stationKmlFilenames[(numRuns - 1) - i]);
-                qDebug() << "station kml outFile =" << outFileStr;
-
-                QString filePath = QUrl::fromLocalFile(outFileStr).toString();
-                QFileInfo info(outFileStr);
-                QString fileName = info.fileName();
-                //qDebug() << "file url =" << filePath;
-                QString jsCall = QString("loadSimulation('%1', '%2');").arg(filePath, fileName);
-                webEngineView->page()->runJavaScript(jsCall);
-            }
-
-            // if it is a weather model run, and weather model fgbzs were created for the run,
-            // then plot the weather model fgbz of the run
-            if(ui->weatherModelGroupBox->isChecked() && ui->rawWeatherModelOutputCheckBox->isChecked())
-            {
-                QString outFileStr = QString::fromStdString(weatherModelFgbzFilenames[(numRuns - 1) - i]);
-                qDebug() << "wx model fgbz outFile =" << outFileStr;
-
-                QString filePath = QUrl::fromLocalFile(outFileStr).toString();
-                QFileInfo info(outFileStr);
-                QString fileName = info.fileName();
-                //qDebug() << "file url =" << filePath;
-                QString jsCall = QString("loadSimulation('%1', '%2');").arg(filePath, fileName);
-                webEngineView->page()->runJavaScript(jsCall);
-            }
-        }
-
-        ninjaErr = NinjaDestroyMapVisualizationFilenames(numRuns, fgbzFilenames, stationKmlFilenames, weatherModelFgbzFilenames, papszOptions);
-        if(ninjaErr != NINJA_SUCCESS)
-        {
-            printf("NinjaDestroyMapVisualizationFilenames: ninjaErr = %d\n", ninjaErr);
-        }
-
-    } // if(result == 1 && !progressDialog->wasCanceled() && ui->mapVisualizationCheckBox->isChecked() == true)
-}
-
-void MainWindow::finishedLoadingMap()
-{
-    progressDialog->setRange(0, maxProgress);
-    progressDialog->setValue(maxProgress);
-    progressDialog->setLabelText("Rendering Complete.");
-    progressDialog->setCancelButtonText("Close");
-    disconnect(mapBridge, &MapBridge::mapLayersLoadingFinishedSignal, this, &MainWindow::finishedLoadingMap);
-    connect(mapBridge, &MapBridge::mapLayersLoadingFinishedSignal, menuBar, &MenuBar::mapVisualizationLoadFinished);
+    // Keep each initialization paired with its simulation, including missing outputs.
+    QStringList runs, initialization;
+    const bool rawWinds = ui->weatherModelGroupBox->isChecked() && ui->rawWeatherModelOutputCheckBox->isChecked();
+    for (int i = 0; i < numRuns; ++i)
+    {
+        runs.append(QString::fromUtf8(files[i]));
+        if (rawWinds)
+            initialization.append(QString::fromUtf8(weatherFiles[i]));
+    }
+    mapBridge->setRuns(runs, ui->outputSpeedUnitsComboBox->currentText(), initialization);
+    ninjaErr = NinjaDestroyMapVisualizationFilenames(numRuns, files, stationFiles, weatherFiles, nullptr);
+    if (ninjaErr != NINJA_SUCCESS)
+        qWarning() << "NinjaDestroyMapVisualizationFilenames:" << ninjaErr;
 }
 
 void MainWindow::captureMapSnapshot()
 {
-    QPixmap pixmap = webEngineView->grab();
+    QPixmap pixmap = ui->mapPanelWidget->grab();
     QString defaultPath = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + "/snapshot.png";
 
     QString filePath = QFileDialog::getSaveFileName(
@@ -1698,12 +1403,6 @@ void MainWindow::showEvent(QShowEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    if (webEngineView)
-    {
-        webEngineView->deleteLater();
-        webEngineView = nullptr;
-    }
-
     writeSettings();
     QMainWindow::closeEvent(event);
 }

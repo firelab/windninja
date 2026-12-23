@@ -58,6 +58,7 @@ public slots:
     void updateTreeView();
 
 private slots:
+    void selectDownloadedModel(const QString &path);
     void updateProgressMessage(const QString message);
     void weatherModelDownloadButtonClicked();
     void weatherModelFileTreeViewItemSelectionChanged(const QItemSelection &selected);
@@ -66,7 +67,6 @@ private slots:
     void weatherModelTimeSelectNoneButtonClicked();
     void weatherModelGroupBoxToggled();
     void weatherModelComboBoxCurrentIndexChanged(int index);
-    void weatherModelDownloadFinished();
     void pastcastStartDateTimeEditChanged();
     void pastcastEndDateTimeEditChanged();
     void updateDateTime();
@@ -82,7 +82,6 @@ private:
     QFileSystemModel *fileModel;
     QStandardItemModel *timeModel;
     QProgressDialog *progress;
-    QFutureWatcher<int> *futureWatcher;
     const QVector<QString> modelGlossary = {
         "UCAR=University Corporation for Atmospheric Research",
         "NOMADS=NOAA Operational Model Archive and Distribution System",
@@ -98,21 +97,6 @@ private:
         "NMM=Non-hydrostatic Mesoscale Model",
         "NBM=National Blend of Models"
     };
-
-    int fetchForecastWeather(
-        NinjaToolsH* ninjaTools,
-        const QString& modelIdentifierStr,
-        const QString& demFileStr,
-        const QString& timeZoneStr,
-        int hours);
-
-    int fetchPastcastWeather(
-        NinjaToolsH* ninjaTools,
-        const QString& modelIdentifierStr,
-        const QString& demFileStr,
-        const QString& timeZoneStr,
-        int startYear, int startMonth, int startDay, int startHour,
-        int endYear, int endMonth, int endDay, int endHour);
 };
 
 #endif // WEATHERMODELINPUT_H

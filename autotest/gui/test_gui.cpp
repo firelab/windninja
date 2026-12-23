@@ -1,0 +1,336 @@
+#include "appState.h"
+#include "mapBridge.h"
+#include "pointInitializationInput.h"
+#include "weatherModelInput.h"
+#include <QWebChannel>
+#include <QWebEngineView>
+#include <QtTest>
+#include <cpl_vsi.h>
+
+class GuiTest : public QObject {
+  Q_OBJECT
+
+  QMainWindow window;
+  Ui::MainWindow ui;
+  MapBridge bridge;
+  AppState &state = AppState::instance();
+
+  void setupRuns(MapBridge &map, const QTemporaryDir &dir) {
+    QVERIFY(dir.isValid());
+    QStringList files;
+    // The two UTC hours both display as 01:00 in Denver on this date.
+    for (const auto &hour : {"08", "07"}) {
+      const QString path = dir.filePath(QString("run %1.fgbz").arg(hour));
+      const QByteArray name = "/vsizip/{" + path.toUtf8() + "}/wind_legend.json";
+      auto *stream = VSIFOpenL(name.constData(), "wb");
+      QVERIFY(stream);
+      const QByteArray json = QString(R"({"weatherModel":"HRRR",
+        "validTimeUtc":"2025-11-02T%1:00:00Z"})").arg(hour).toUtf8();
+      const auto written = VSIFWriteL(json.data(), 1, json.size(), stream);
+      QCOMPARE(VSIFCloseL(stream), 0);
+      QCOMPARE(written, size_t(json.size()));
+      files.append(path);
+    }
+
+    map.setTimeZone("America/Denver");
+    map.setRuns(files, "mph", {dir.filePath("late.fgbz"),
+                               dir.filePath("early.fgbz")});
+  }
+
+private slots:
+  void initTestCase() {
+    QCOMPARE(NinjaInit("", nullptr), NINJA_SUCCESS);
+    ui.setupUi(&window);
+    state.setUi(&ui);
+    ui.timeZoneComboBox->clear();
+    ui.timeZoneComboBox->addItems({"America/Denver", "UTC"});
+    state.isSurfaceInputValid = true;
+  }
+
+  void cleanupTestCase() {
+    state.setUi(nullptr);
+    NinjaFinalize(nullptr);
+  }
+
+  void timestepMetadata() {
+    QTemporaryDir dir;
+    MapBridge map;
+    QSignalSpy runs(&map, &MapBridge::runsAvailable);
+    QSignalSpy labels(&map, &MapBridge::runLabelsChanged);
+    setupRuns(map, dir);
+    QCOMPARE(runs.size(), 1);
+    const auto batch = runs.takeFirst().first().toList();
+    QCOMPARE(batch.size(), 2);
+    const auto first = batch.first().toMap();
+    QCOMPARE(first["name"].toString(), QString("run 07.fgbz"));
+    QVERIFY(first["url"].toString().endsWith("run%2007.fgbz"));
+    QVERIFY(first["modelUrl"].toString().endsWith("early.fgbz"));
+    QCOMPARE(first["units"].toString(), QString("mph"));
+    const auto second = batch.last().toMap();
+    QVERIFY(second["modelUrl"].toString().endsWith("late.fgbz"));
+    for (const auto &item : batch)
+      QVERIFY(item.toMap()["label"].toString().startsWith("HRRR\n2025-11-02 01:00"));
+    QVERIFY(first["label"].toString().endsWith("(2025-11-02 07:00 UTC)"));
+    QVERIFY(second["label"].toString().endsWith("(2025-11-02 08:00 UTC)"));
+
+    map.setTimeZone("");
+    QVERIFY(labels.isEmpty());
+    map.setTimeZone("UTC");
+    QCOMPARE(labels.size(), 1);
+    const auto updated = labels.first().first().toStringList();
+    QCOMPARE(updated.size(), 2);
+    QVERIFY(updated.first().startsWith("HRRR\n2025-11-02 07:00"));
+    QVERIFY(runs.isEmpty());
+    map.ready();
+    QCOMPARE(runs.size(), 1);
+    QCOMPARE(runs.first().first().toList().first().toMap()["label"].toString(),
+             updated.first());
+  }
+
+  void timestepPicker() {
+    QTemporaryDir dir;
+    MapBridge map;
+    setupRuns(map, dir);
+    QWebChannel channel;
+    channel.registerObject("bridge", &map);
+    QWebEngineView view;
+    view.page()->setWebChannel(&channel);
+    QSignalSpy crashed(view.page(), &QWebEnginePage::renderProcessTerminated);
+    QSignalSpy ready(&map, &MapBridge::runsAvailable);
+    QFile source(":/map/index.html");
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    QString html = QString::fromUtf8(source.readAll());
+    // Keep the packaged DOM, styles, scripts and WebChannel. Supply only the
+    // map callbacks so this exercises the real browser without WebGL or tiles.
+    const int startup = html.indexOf("<script id=\"startMap\">");
+    QVERIFY(startup > 0);
+    html.truncate(startup);
+    html += R"JS(<script>
+      function setupMapInputs() {}
+      const picker = createRunPicker(run => {
+        document.title = run.modelUrl;
+        picker.finish();
+      });
+      connectMap(picker, () => document.title = 'empty',
+                 {setPaintProperty() {}, fire() {}});
+    </script></body></html>)JS";
+    view.resize(900, 600);
+    view.show();
+    view.setHtml(html, QUrl("qrc:///map/index.html"));
+    QTRY_COMPARE(ready.size(), 1);
+    QTRY_VERIFY(view.title().endsWith("early.fgbz"));
+    for (int i = 0; i < 4; ++i) {
+      view.page()->runJavaScript(R"JS(
+        document.getElementById('run').click();
+        var list = document.getElementById('runList');
+        if (!list.hidden && list.contains(document.activeElement))
+          list.querySelector('button:not([aria-current])').click();
+      )JS");
+      QTRY_VERIFY(view.title().endsWith(i % 2 ? "early.fgbz" : "late.fgbz"));
+    }
+    map.setRuns({});
+    QTRY_COMPARE(view.title(), QString("empty"));
+    QVERIFY(crashed.isEmpty());
+  }
+
+  void domainSelection() {
+    MapBridge map;
+    QSignalSpy bounds(&map, &MapBridge::boundingBoxReceived);
+    map.setDrawing(true);
+    map.selectDomain(45, 49, -110, -115);
+    map.selectDomain(49, 45, 181, -115);
+    QVERIFY(bounds.isEmpty());
+    QVERIFY(map.setup()["drawing"].toBool());
+    map.selectDomain(49, 45, -110, -115);
+    QCOMPARE(bounds.size(), 1);
+    QCOMPARE(bounds.first(), QVariantList({49., 45., -110., -115.}));
+    QCOMPARE(map.setup()["box"].toList(), QVariantList({-115., 45., -110., 49.}));
+    QVERIFY(!map.setup()["drawing"].toBool());
+    QVERIFY(map.setup()["editable"].toBool());
+  }
+
+  void demPreview() {
+    MapBridge map;
+    QSignalSpy images(&map, &MapBridge::demReady);
+    const QDir data(qEnvironmentVariable("WINDNINJA_DATA"));
+    map.setDemFile(data.filePath("mackay_small.tif"));
+    QVERIFY(images.isEmpty());
+    map.requestDem();
+    map.setDemFile(data.filePath("big_butte_small.tif"));
+    // Both jobs may finish, but only the latest may update the map.
+    QVERIFY(QThreadPool::globalInstance()->waitForDone(10000));
+    QCoreApplication::processEvents();
+    QTRY_COMPARE(images.size(), 1);
+    const auto image = images.takeFirst().first().toMap();
+    QCOMPARE(image["name"].toString(), QString("big_butte_small.tif"));
+    const auto url = image["url"].toByteArray();
+    QVERIFY(url.startsWith("data:image/png;base64,"));
+    const auto png = QByteArray::fromBase64(url.mid(url.indexOf(',') + 1));
+    QVERIFY(!QImage::fromData(png, "PNG").isNull());
+    const auto corners = image["corners"].toList();
+    QCOMPARE(corners.size(), 4);
+    for (const auto &corner : corners)
+      QCOMPARE(corner.toList().size(), 2);
+    const auto nw = corners[0].toList();
+    const auto ne = corners[1].toList();
+    const auto se = corners[2].toList();
+    const auto sw = corners[3].toList();
+    QVERIFY(-180 < nw[0].toDouble() && nw[0].toDouble() < ne[0].toDouble());
+    QVERIFY(ne[0].toDouble() < 0 && se[1].toDouble() > 0);
+    QVERIFY(se[1].toDouble() < ne[1].toDouble() && ne[1].toDouble() < 90);
+    QCOMPARE(sw[0], nw[0]);
+    QCOMPARE(sw[1], se[1]);
+    map.setDemFile({});
+    QCOMPARE(images.size(), 1);
+    QVERIFY(images.first().first().toMap().isEmpty());
+  }
+
+  void stationSelection() {
+    PointInitializationInput point(&ui, &bridge);
+    ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
+    ui.pointInitializationGroupBox->setChecked(true);
+    QVERIFY(!ui.selectMapStations->isEnabled());
+    const double corners[] = {-115, 49, -110, 49, -110, 45, -115, 45};
+    bridge.setDemCorners(corners);
+    point.resetDomain();
+    ui.selectMapStations->click();
+    QVERIFY(bridge.stationSetup()["active"].toBool());
+    const int rev = bridge.stationSetup()["revision"].toInt();
+    const QVariantList rows{QVariantMap{{"id", "A"}, {"name", "Ridge"}},
+                            QVariantMap{{"id", "B"}}};
+    bridge.reportStations(rev, rows, true);
+    bridge.chooseStations(rev, {"A"}, false);
+    QCOMPARE(ui.stationTable->rowCount(), 1);
+    QCOMPARE(ui.stationTable->item(0, 1)->text(), QString("Ridge"));
+    QVERIFY(state.isPointInitializationValid);
+    bridge.chooseStations(rev, {"A"}, false);
+    QVERIFY(!state.isPointInitializationValid);
+    ui.stationRectangle->click();
+    bridge.chooseStations(rev, {"A", "B", "unknown"}, true);
+    QCOMPARE(ui.stationTable->rowCount(), 2);
+    QVERIFY(!ui.stationRectangle->isChecked());
+
+    ui.pointInitializationGroupBox->setChecked(false);
+    QVERIFY(!bridge.stationSetup()["active"].toBool());
+    bridge.chooseStations(rev, {"B"}, false);
+    QCOMPARE(ui.stationTable->rowCount(), 2);
+    QVERIFY(!state.isPointInitializationValid);
+    ui.pointInitializationGroupBox->setChecked(true);
+    point.resetDomain();
+    ui.selectMapStations->click();
+    bridge.reportStations(rev, rows, true);
+    QVERIFY(!ui.stationAll->isEnabled());
+    bridge.chooseStations(rev, {"A"}, false);
+    QCOMPARE(ui.stationTable->rowCount(), 0);
+    QVERIFY(!state.isStationSelected);
+    ui.pointInitializationGroupBox->setChecked(false);
+  }
+
+  void localStationFiles() {
+    PointInitializationInput point(&ui, &bridge);
+    ui.pointInitializationGroupBox->setChecked(true);
+    QDir data(qEnvironmentVariable("WINDNINJA_DATA"));
+    ui.elevationInputFileLineEdit->setProperty("fullpath", data.filePath("mackay.tif"));
+    const auto legacy = data.filePath("mackay_wx_stations.csv");
+    const auto checkArmy = [&]() {
+      QVERIFY(state.isPointInitializationValid);
+      QVERIFY(point.prepareStations());
+      auto *army = NinjaInitializeArmy();
+      QVERIFY(army);
+      const auto result = point.makeArmy(army, nullptr);
+      NinjaDestroyArmy(army, nullptr);
+      QCOMPARE(result, NINJA_SUCCESS);
+    };
+    QCOMPARE(point.setLocalFiles({legacy}), QString());
+    QCOMPARE(ui.weatherStationDataTimestepsSpinBox->value(), 1);
+    QVERIFY(!ui.weatherStationDataTimestepsSpinBox->isEnabled());
+    checkArmy();
+
+    QTemporaryDir dir;
+    QFile source(legacy);
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    const auto header = source.readLine().trimmed() + ",date_time\n";
+    QStringList paths;
+    for (int i = 0; i < 2; ++i) {
+      paths << dir.filePath(QString("station %1.csv").arg(i));
+      QFile file(paths.last());
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      file.write(header);
+      const auto record = source.readLine().trimmed();
+      file.write(record + ",2025-05-20T20:00:00Z\n");
+      file.write(record + ",2025-05-20T21:00:00Z\n");
+    }
+    QCOMPARE(point.setLocalFiles(paths), QString());
+    QCOMPARE(ui.weatherStationDataStartDateTimeEdit->time(), QTime(14, 0));
+    QCOMPARE(ui.weatherStationDataEndDateTimeEdit->time(), QTime(15, 0));
+    QCOMPARE(ui.weatherStationDataTimestepsSpinBox->value(), 2);
+    QVERIFY(!point.setLocalFiles({legacy, paths.first()}).isEmpty());
+    QCOMPARE(ui.localStationList->count(), 2);
+    checkArmy();
+    ui.stationSource->setCurrentIndex(0);
+    QVERIFY(!state.isStationSelected);
+    ui.stationSource->setCurrentIndex(1);
+    QVERIFY(state.isStationSelected);
+    point.resetDomain();
+    QVERIFY(!state.isStationSelected);
+  }
+
+  void stationTimes() {
+    PointInitializationInput point(&ui, &bridge);
+    ui.pointInitializationGroupBox->setChecked(true);
+    auto *steps = ui.weatherStationDataTimestepsSpinBox;
+    auto *end = ui.weatherStationDataEndDateTimeEdit;
+    // Across spring forward these two wall times are one minute apart.
+    ui.weatherStationDataStartDateTimeEdit->setDateTime(
+        QDateTime(QDate(2025, 3, 9), QTime(1, 59), Qt::UTC));
+    end->setDateTime(QDateTime(QDate(2025, 3, 9), QTime(3, 0), Qt::UTC));
+    steps->setValue(3);
+    QVERIFY(!state.isStationTimeValid);
+    steps->setValue(2);
+    QVERIFY(state.isStationTimeValid);
+    end->setTime(QTime(1, 30));
+    QVERIFY(!state.isStationTimeValid);
+    steps->setValue(1);
+    QVERIFY(!end->isEnabled());
+    QVERIFY(state.isStationTimeValid);
+    ui.pointInitializationGroupBox->setChecked(false);
+  }
+
+  void downloadedForecast() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    WeatherModelInput weather(&ui);
+    ui.weatherModelGroupBox->setChecked(true);
+    ui.elevationInputFileLineEdit->setProperty("fullpath", dir.filePath("dem.tif"));
+    const QString folder = ui.weatherModelComboBox->currentText() +
+                           "-dem/20170603T1800";
+    QVERIFY(QDir(dir.path()).mkpath(folder));
+    weather.updateTreeView();
+    const QString file = "20170603T1800.nc";
+    const QString path = dir.filePath(folder + "/" + file);
+    QVERIFY(QFile::copy(QDir(qEnvironmentVariable("WINDNINJA_DATA")).filePath(file),
+                        path));
+    auto *files = ui.weatherModelFileTreeView;
+    auto *times = ui.weatherModelTimeTreeView;
+    for (int i = 0; i < 2; ++i) {
+      QVERIFY(QMetaObject::invokeMethod(&weather, "selectDownloadedModel",
+                                        Q_ARG(QString, path)));
+      QCOMPARE(files->currentIndex().data().toString(), file);
+      QVERIFY(state.isWeatherModelForecastValid);
+      QCOMPARE(times->model()->rowCount(), 1);
+      QCOMPARE(times->selectionModel()->selectedRows().size(),
+               times->model()->rowCount());
+      QVERIFY(state.isWeatherModelInitializationValid);
+      times->clearSelection();
+      QVERIFY(!state.isWeatherModelInitializationValid);
+    }
+    QVERIFY(QMetaObject::invokeMethod(&weather, "selectDownloadedModel",
+                                      Q_ARG(QString, QString())));
+    QVERIFY(!files->selectionModel()->hasSelection());
+    QCOMPARE(times->model()->rowCount(), 0);
+    QVERIFY(!state.isWeatherModelFileSelected);
+  }
+};
+
+QTEST_MAIN(GuiTest)
+#include "test_gui.moc"

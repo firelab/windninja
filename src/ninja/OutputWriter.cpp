@@ -29,6 +29,7 @@
 *****************************************************************************/
 
 #include "OutputWriter.h"
+#include "cpl_json.h"
 
 const char * OutputWriter::NAME      = "name";
 const char * OutputWriter::SPEED     = "speed";
@@ -1072,8 +1073,10 @@ void OutputWriter::_createOGRFile(bool outputLatLon)
                 std::string name = os.str();
                 OGR_F_SetFieldString( hFeature, OGR_F_GetFieldIndex(hFeature, NAME),
                                       name.c_str() );
-                OGR_F_SetFieldInteger( hFeature, OGR_F_GetFieldIndex(hFeature, SPEED),
-                                       spd(i,j) );
+                // Preserve fractional speeds when comparing model and simulated
+                // vectors against the same class thresholds in MapLibre.
+                OGR_F_SetFieldDouble( hFeature, OGR_F_GetFieldIndex(hFeature, SPEED),
+                                      spd(i,j) );
                 OGR_F_SetFieldInteger( hFeature, OGR_F_GetFieldIndex(hFeature, DIR),
                                        (int)dir_geo+0.5);
 
@@ -1274,6 +1277,28 @@ bool OutputWriter::_writeFlatGeoBufZip(std::string filename)
     {
         CPLError(CE_Warning, CPLE_AppDefined, "Failed to add legend file to ZIP archive.");
     }
+
+    // Keep the BMP for existing viewers and expose the exact class
+    // thresholds for both wind layers in MapLibre.
+    CPLJSONDocument legend;
+    CPLJSONObject root = legend.GetRoot();
+    root.Add("units", velocityUnits::getString(units));
+    if (hasDateTime)
+        root.Add("validTimeUtc", boost::posix_time::to_iso_extended_string(ninjaTime.utc_time()) + "Z");
+    if (!wxModelName.empty())
+        root.Add("weatherModel", wxModelName);
+    CPLJSONArray classes;
+    for (int i = 0; i < NCOLORS; ++i)
+    {
+        CPLJSONObject band;
+        const std::string style = colors[i]->asOGRStyleString();
+        band.Add("color", style.substr(style.find('#'), 7));
+        band.Add("upper", split_vals[i + 1]);
+        classes.Add(band);
+    }
+    root.Add("classes", classes);
+    if (!legend.Save("/vsizip/{" + filename + "}/" + baseName + "_legend.json"))
+        CPLError(CE_Warning, CPLE_AppDefined, "Failed to add wind speed classes to ZIP archive.");
 
     if(hasDateTime == true && pszDateTimeLegendFile != nullptr && CPLCopyFile(vsiDateTimeLegendPath.c_str(), pszDateTimeLegendFile) != 0)
     {

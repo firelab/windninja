@@ -34,9 +34,7 @@
 #include "appState.h"
 #include "windninja.h"
 #include "gdal_util.h"
-#include <QtWebEngineWidgets/qwebengineview.h>
-#include <QWebEngineProfile>
-#include <QWebEngineSettings>
+#include "mapBridge.h"
 #include <QObject>
 #include <QStandardPaths>
 #include <QFileDialog>
@@ -53,7 +51,7 @@ class SurfaceInput : public QObject
 
 public:
     SurfaceInput(Ui::MainWindow* ui,
-                    QWebEngineView* webEngineView,
+                    MapBridge* mapBridge,
                     QObject* parent = nullptr);
     double computeMeshResolution(int index, bool isMomemtumChecked);
     void updateMeshResolutionByUnits();
@@ -88,7 +86,7 @@ private slots:
 
 private:
     Ui::MainWindow *ui;
-    QWebEngineView *webEngineView;
+    MapBridge *mapBridge;
 
     QProgressDialog *progress;
     QFutureWatcher<int> *futureWatcher;

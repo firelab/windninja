@@ -151,6 +151,7 @@ void ninjaArmy::makePointArmy(std::vector<boost::posix_time::ptime> timeList,
 
     if (stationFormat==1) //This is if it is the old format->1 step, no time knowledge
     {
+        pointInitialization::SetRawStationFilename(stationFileName);
         stationList = pointInitialization::readWxStations(demFile,timeZone);
     }
     else //New Format (station fetch or multiple time steps)
@@ -2665,24 +2666,10 @@ void ninjaArmy::setCurrentMapVisualizationFilenames(int runNumber)
 {
     fgbzFilenames[runNumber] = ninjas[runNumber]->input.fgbzFile;
 
-    if(ninjas[runNumber]->input.stations.size() == 0)
-    {
-        stationKmlFilenames[runNumber] = "";
-    } else
-    {
-        if(ninjas[runNumber]->input.stations[runNumber].stationKmlNames.size() == 0)
-        {
-            stationKmlFilenames[runNumber] = "";
-        } else
-        {
-            // all these cout statements are various ways to access the given wxStation::stationKmlNames, which is SHARED across ninjas[runNumber].input.stations[runNumber]
-            // the past attempt of doing a for loop over ninjas[runNumber]->input.stations[runNumber].stationKmlNames[stationIdx] makes NO sense, it results in DUPLICATION
-            //std::cout << "ninjas[0]->input.stations[0].stationKmlNames[" << runNumber << "] = \"" << ninjas[0]->input.stations[0].stationKmlNames[runNumber] << "\"" << std::endl;
-            //std::cout << "ninjas[" << runNumber << "]->input.stations[" << runNumber << "].stationKmlNames[" << runNumber << "] = \"" << ninjas[runNumber]->input.stations[runNumber].stationKmlNames[runNumber] << "\"" << std::endl;
-            //std::cout << "wxStation::stationKmlNames[" << runNumber << "] = \"" << wxStation::stationKmlNames[runNumber] << "\"" << std::endl;
-            stationKmlFilenames[runNumber] = ninjas[runNumber]->input.stations[runNumber].stationKmlNames[runNumber];
-        }
-    }
+    // KML paths are shared per time step. One station can supply many runs.
+    stationKmlFilenames[runNumber] =
+        !ninjas[runNumber]->input.stations.empty() && runNumber < wxStation::stationKmlNames.size()
+            ? wxStation::stationKmlNames[runNumber] : "";
 
     // oh, this one is set to "!set" for non-wxModel runs, the storage of this filename always exists for each ninjas[i]
     if(ninjas[runNumber]->input.wxModelFgbzFile == "!set")

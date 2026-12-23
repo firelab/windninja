@@ -27,43 +27,15 @@
 *
 *****************************************************************************/
 
-const apiKey = "pk.eyJ1IjoiYm5vcmRncmVuIiwiYSI6ImNsZmxuMHowZzAzaTczeG80ZXR3a2ZnNHEifQ.kc7P57DJg8tyDMjjP7czuQ";
-
-const streetBaseLayer = L.tileLayer(`https://api.mapbox.com/styles/v1/{id}/tiles/{z}/{x}/{y}?access_token=${apiKey}`, {
-    tileSize: 512,
-    maxZoom: 18,
-    zoomOffset: -1,
-    id: 'mapbox/streets-v12',
+const mapboxOptions = {tileSize: 512, maxZoom: 18, zoomOffset: -1, zIndex: 200};
+const streetBaseLayer = L.tileLayer(basemapUrls.streets, mapboxOptions);
+const satelliteBaseLayer = L.tileLayer(basemapUrls.satellite, mapboxOptions);
+const topographicBaseLayer = L.tileLayer(basemapUrls.topographic, mapboxOptions);
+const usgsTopoBaseLayer = L.tileLayer(basemapUrls.usgs, {
+    maxZoom: 16,
+    attribution: 'USGS The National Map',
     zIndex: 200
 });
-
-const satelliteBaseLayer = L.tileLayer(`https://api.mapbox.com/styles/v1/{id}/tiles/{z}/{x}/{y}?access_token=${apiKey}`, {
-    tileSize: 512,
-    maxZoom: 18,
-    zoomOffset: -1,
-    id: 'mapbox/satellite-v9',
-    zIndex: 200
-});
-
-const topographicBaseLayer = L.tileLayer(
-    `https://api.mapbox.com/styles/v1/{id}/tiles/{z}/{x}/{y}?access_token=${apiKey}`,
-    {
-        tileSize: 512,
-        maxZoom: 18,
-        zoomOffset: -1,
-        id: 'mapbox/outdoors-v12',
-        zIndex: 200
-    }
-);
-
-const usgsTopoBaseLayer = L.tileLayer(
-    'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',
-    {
-        maxZoom: 16,
-        attribution: 'USGS The National Map',
-        zIndex: 200
-    }
-);
 
 const map = new L.Map('map', {
     preferCanvas: true,
@@ -89,7 +61,7 @@ map.createPane('hotspotsPane');
 map.getPane('hotspotsPane').style.zIndex = 600;
 
 const fsTopoBaseLayer = L.esri.Vector.vectorTileLayer(
-    "https://tiles.arcgis.com/tiles/gGHDlz6USftL5Pau/arcgis/rest/services/FSBasemap_20240617/VectorTileServer",
+    basemapUrls.forest,
     {
         maxZoom: 16,
         pane: 'fsTopoPane'
@@ -97,7 +69,7 @@ const fsTopoBaseLayer = L.esri.Vector.vectorTileLayer(
 );
 
 const fsHillshadeLayer = L.tileLayer(
-    "https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}",
+    basemapUrls.hillshade,
     {
         maxZoom: 16,
         pane: 'fsHillshadePane',

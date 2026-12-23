@@ -3,7 +3,7 @@
  * $Id$
  *
  * Project:  WindNinja Qt GUI
- * Purpose:  Connects the Qt GUI to the map.html using a Bridge
+ * Purpose:  Connects the Qt GUI to the MapLibre map
  * Author:   Mason Willman <mason.willman@usda.gov>
  *
  ******************************************************************************
@@ -31,33 +31,73 @@
 #define BRIDGE_H
 
 #include <QObject>
-#include <QDebug>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QTextDocument>
-#include <QTextBlock>
-#include <QMessageBox>
+#include <QVariantMap>
+#include <QStringList>
+#include <QTimeZone>
 
 class MapBridge : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool darkMode READ darkMode NOTIFY darkModeChanged)
+    Q_PROPERTY(QVariantMap stationSetup READ stationSetup NOTIFY stationSetupChanged)
+    Q_PROPERTY(QVariantMap setup READ setup NOTIFY setupChanged)
 
 public:
     MapBridge(QObject *parent = nullptr) : QObject(parent) {}
 
-signals:
-    void writeToConsoleSignal(QString message, QColor color=Qt::black);
-    void boundingBoxReceived(double north, double south, double east, double west);
-    void mapLayersLoadingFinishedSignal();
-    void loadMapLayersSignal();
-    void captureMapSnapshotSignal();
+    bool darkMode() const { return dark; }
+    void setDarkMode(bool enabled)
+    {
+        if (enabled == dark) return;
+        dark = enabled;
+        emit darkModeChanged();
+    }
 
-public slots:
-    void receiveBoundingBox(const QString &jsonCoords);
-    void invalidKMZ(const QString &fileName);
-    void mapLayersLoadingFinished();
-    void loadMapLayers();
-    void captureMapSnapshot();
+    void setDemFile(const QString &path);
+    Q_INVOKABLE void requestDem();
+    QVariantMap setup() const { return mapSetup; }
+
+    void setTimeZone(const QString &id);
+    void setRuns(const QStringList &files, const QString &units = {}, const QStringList &initialization = {});
+    void setDemCorners(const double *corners);
+    void setDrawing(bool drawing);
+    bool setBounds(double north, double south, double east, double west, bool editable = true);
+    QVariantMap stationSetup() const { return stationState; }
+    void setStationSetup(const QVariantMap &state)
+    {
+        if (state == stationState) return;
+        stationState = state;
+        emit stationSetupChanged();
+    }
+    Q_INVOKABLE void reportStations(int revision, const QVariantList &rows, bool success)
+    { emit stationsReceived(revision, rows, success); }
+    Q_INVOKABLE void chooseStations(int revision, const QStringList &ids, bool rectangle)
+    { emit stationsChosen(revision, ids, rectangle); }
+    Q_INVOKABLE void ready() { emit runsAvailable(runs); }
+    Q_INVOKABLE void selectDomain(double north, double south, double east, double west);
+
+signals:
+    void darkModeChanged();
+    void runLabelsChanged(const QStringList &labels);
+    void runsAvailable(const QVariantList &runs);
+    void demReady(const QVariantMap &image);
+    void stationSetupChanged();
+    void stationsReceived(int revision, const QVariantList &rows, bool success);
+    void stationsChosen(int revision, const QStringList &ids, bool rectangle);
+    void setupChanged();
+    void boundingBoxReceived(double north, double south, double east, double west);
+
+private:
+    QStringList updateRunLabels();
+    QTimeZone timeZone = QTimeZone::utc();
+    QVariantList runs;
+    QVariantMap stationState;
+    QVariantMap mapSetup{{"dem", QVariantList{}}, {"box", QVariantList{}},
+                         {"editable", false}, {"drawing", false}};
+    QString demPath;
+    int demRevision = 0;
+    bool previewRequested = false;
+    bool dark = false;
 };
 
 #endif // BRIDGE_H

@@ -28,14 +28,88 @@
  *****************************************************************************/
 
 #include "menuBar.h"
+#include <QApplication>
+#include <QSettings>
+#include <QSyntaxHighlighter>
+#include <QTextBlock>
 
-MenuBar::MenuBar(Ui::MainWindow* ui, QWebEngineView *webEngineView, QObject* parent)
-     : QObject(parent),
-     ui(ui),
-     webEngineView(webEngineView)
+namespace
 {
-    char ** options;
-    const char * tmp = NinjaFindBinDir(options);
+QPalette darkPalette()
+{
+    QPalette palette(QColor("#344651"));
+    palette.setColor(QPalette::Window, QColor("#202c35"));
+    palette.setColor(QPalette::Base, QColor("#15212a"));
+    palette.setColor(QPalette::AlternateBase, QColor("#253540"));
+    palette.setColor(QPalette::ToolTipBase, QColor("#293b46"));
+    palette.setColor(QPalette::ToolTipText, QColor("#edf5fa"));
+    palette.setColor(QPalette::Highlight, QColor("#196a7c"));
+    palette.setColor(QPalette::HighlightedText, Qt::white);
+    palette.setColor(QPalette::Link, QColor("#79d3ff"));
+    palette.setColor(QPalette::LinkVisited, QColor("#c3afff"));
+    palette.setColor(QPalette::PlaceholderText, QColor("#a0b5c1"));
+    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+    {
+        palette.setColor(role, QColor("#edf5fa"));
+        palette.setColor(QPalette::Disabled, role, QColor("#90a3af"));
+    }
+    return palette;
+}
+
+// The console stores explicit foreground colors. Highlight the existing text
+// without editing the document or losing the original colors on theme changes.
+class DarkConsole : public QSyntaxHighlighter
+{
+public:
+    using QSyntaxHighlighter::QSyntaxHighlighter;
+
+    void highlightBlock(const QString &text) override
+    {
+        const auto block = currentBlock();
+        if (text.isEmpty() || block.begin().atEnd()) return;
+        const auto color = block.begin().fragment().charFormat().foreground().color();
+        QColor ink("#edf5fa");
+        if (color == Qt::red) ink = QColor("#ff9797");
+        else if (color == Qt::blue) ink = QColor("#89caff");
+        else if (color == Qt::darkGreen) ink = QColor("#77d9a5");
+        else if (color == QColor(255, 140, 0)) ink = QColor("#ffc278");
+        setFormat(0, text.size(), ink);
+    }
+};
+
+void setupAppearance(Ui::MainWindow *ui, MapBridge *bridge)
+{
+    auto *window = ui->centralwidget->window();
+    auto *action = ui->optionsMenu->addAction(QApplication::translate("MenuBar", "&Dark mode"));
+    action->setCheckable(true);
+    auto *console = new DarkConsole(window);
+    const auto originalApp = QApplication::palette();
+    const auto originalWindow = window->palette();
+    const auto originalConsole = ui->consoleTextEdit->palette();
+    const auto originalLegend = ui->stationLegend->text();
+    const QString app = QStringLiteral("WindNinja-") + NINJA_VERSION_STRING;
+    QObject::connect(action, &QAction::toggled, window, [=](bool enabled) {
+        const auto palette = darkPalette();
+        QApplication::setPalette(enabled ? palette : originalApp);
+        // Designer sets explicit palettes on both of these widgets.
+        window->setPalette(enabled ? palette : originalWindow);
+        ui->consoleTextEdit->setPalette(enabled ? palette : originalConsole);
+        console->setDocument(enabled ? ui->consoleTextEdit->document() : nullptr);
+        ui->stationLegend->setText(enabled ? QString(originalLegend).replace("#1263bd", "#89caff")
+                                                                   .replace("#13804b", "#77d9a5")
+                                           : originalLegend);
+        bridge->setDarkMode(enabled);
+        QSettings(QSettings::UserScope, "Firelab", app).setValue("darkMode", enabled);
+    });
+    action->setChecked(QSettings(QSettings::UserScope, "Firelab", app).value("darkMode", true).toBool());
+}
+} // namespace
+
+MenuBar::MenuBar(Ui::MainWindow* ui, MapBridge *mapBridge, QObject* parent)
+    : QObject(parent), mapBridge(mapBridge), ui(ui)
+{
+    char **options = nullptr;
+    const char *tmp = NinjaFindBinDir(options);
     dataPath = QDir(QString::fromUtf8(tmp));
 
     // QMenu fileMenu "File" actions
@@ -50,7 +124,10 @@ MenuBar::MenuBar(Ui::MainWindow* ui, QWebEngineView *webEngineView, QObject* par
     //connect(ui->consoleDockWidget, &QDockWidget::visibilityChanged, ui->enableConsoleOutputAction, &QAction::setChecked);  // if closed from the QDockWidget itself, unchecks the menuAction
     connect(ui->writeConsoleOutputAction, &QAction::triggered, this, &MenuBar::writeConsoleOutputActionTriggered);
 
-    // QMenu toolsMenu "Tools" actions
+    ui->optionsMenu->addAction(tr("Save map snapshot…"), this, &MenuBar::snapshotRequested);
+    ui->optionsMenu->addSeparator();
+    setupAppearance(ui, mapBridge);
+
     //connect(ui->resampleDataAction, &QAction::triggered, this, &MenuBar::resampleDataActionTriggered);
     connect(ui->writeBlankStationFileAction, &QAction::triggered, this, &MenuBar::writeBlankStationFileActionTriggered);
     connect(ui->setConfigurationOptionAction, &QAction::triggered, this, &MenuBar::setConfigurationOptionActionTriggered);
@@ -400,67 +477,9 @@ void MenuBar::enableConsoleOutputActionToggled(bool toggled)
 
 void MenuBar::loadMapVisualizationActionTriggered()
 {
-    QString dir = ui->outputDirectoryLineEdit->text();
-
-    QStringList files = QFileDialog::getOpenFileNames(
-        ui->centralwidget,
-        "Select files",
-        dir,
-        "WindNinja Files (*.kml *.fgbz);;KML Files (*.kml);;FlatGeoBuf Zip Files (*.fgbz)"
-        );
-
-    if (files.empty())
-    {
-        return;
-    }
-    else if (files.size() > 5)
-    {
-        QMessageBox::StandardButton result = QMessageBox::warning(
-            ui->centralwidget,
-            "Memory Usage Warning",
-            QString(
-                "Loading many simulations or large simulation files can use a "
-                "significant amount of system memory.\n\n"
-                "If available system memory is exhausted, WindNinja may become unresponsive "
-                "or crash.\n\n"
-                "If you encounter performance issues, try loading fewer simulations "
-                "or outputs with lower resolutions"
-            ),
-            QMessageBox::Cancel | QMessageBox::Ok
-        );
-
-        if (result == QMessageBox::Cancel)
-        {
-            return;
-        }
-    }
-
-    progress = new QProgressDialog("Loading map visualization files...", QString(), 0, 0, ui->centralwidget);
-    progress->setWindowModality(Qt::ApplicationModal);
-    progress->setMinimumDuration(0);
-    progress->setValue(0);
-
-    for (const QString &outFileStr : files)
-    {
-        qDebug() << "Map visualization outFile =" << outFileStr;
-
-        QString filePath = QUrl::fromLocalFile(outFileStr).toString();
-        QFileInfo info(outFileStr);
-        QString fileName = info.fileName();
-        qDebug() << "file url =" << filePath;
-        QString jsCall = QString("loadSimulation('%1', '%2');").arg(filePath, fileName);
-        webEngineView->page()->runJavaScript(jsCall);
-    }
-}
-
-void MenuBar::mapVisualizationLoadFinished()
-{
-    if (progress)
-    {
-        progress->close();
-        progress->deleteLater();
-        progress = nullptr;
-    }
-
-    qDebug() << "Map visualization loading finished";
+    const QStringList files = QFileDialog::getOpenFileNames(
+        ui->centralwidget, tr("Open wind fields"), ui->outputDirectoryLineEdit->text(),
+        tr("WindNinja wind fields (*.fgbz)"));
+    if (!files.isEmpty())
+        mapBridge->setRuns(files);
 }

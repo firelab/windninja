@@ -27,100 +27,45 @@
  *
  *****************************************************************************/
 
-#ifndef POINTINITIALIZATIONINPUT_H
-#define POINTINITIALIZATIONINPUT_H
+#pragma once
 
-#include "appState.h"
-#include "windninja.h"
-#include "gdal_util.h"
+#include "mapBridge.h"
 #include "ui_mainWindow.h"
-#include <QObject>
-#include <QTimeZone>
-#include <QFuture>
-#include <QFutureWatcher>
-#include <QProgressDialog>
-#include <QMessageBox>
-#include <QtConcurrent/QtConcurrent>
-#include <QFileSystemModel>
-#include <QtWebEngineWidgets/qwebengineview.h>
+#include "windninja.h"
+#include <QTemporaryDir>
+#include <memory>
 
 class PointInitializationInput : public QObject
 {
     Q_OBJECT
 public:
-    PointInitializationInput(Ui::MainWindow* ui, QWebEngineView* webEngineView, QObject* parent = nullptr);
-    QVector<QString> getStationFiles();
-
-signals:
-    void updateProgressMessageSignal(const QString &msg);
-    void writeToConsoleSignal(const QString &msg, QColor color=Qt::black);
-    void updateState();
-
-public slots:
-    void updateTreeView();
-
-private slots:
-    void updateProgressMessage(const QString message);
-    void pointInitializationGroupBoxToggled();
-    void pointInitializationDownloadDataButtonClicked();
-    void weatherStationDownloadBetweenDatesStartTimeDateTimeEditChanged();
-    void weatherStationDownloadBetweenDatesEndTimeDateTimeEditChanged();
-    void weatherStationDataDownloadCancelButtonClicked();
-    void weatherStationDataSourceComboBoxCurrentIndexChanged(int index);
-    void weatherStationDataTimeComboBoxCurrentIndexChanged(int index);
-    void weatherStationDataDownloadButtonClicked();
-    void pointInitializationTreeViewItemSelectionChanged(const QItemSelection &selected, const QItemSelection &deselected);
-    void pointInitializationSelectAllButtonClicked();
-    void pointInitializationSelectNoneButtonClicked();
-    void folderExpanded(const QModelIndex &index);
-    void folderCollapsed(const QModelIndex &index);
-    void weatherStationDataTimestepsSpinBoxValueChanged(int value);
-    void weatherStationDataStartDateTimeEditChanged();
-    void weatherStationDataEndDateTimeEditChanged();
-    void downloadFromDEMSpinBoxValueChanged(int value);
-    void updateDateTime();
+    PointInitializationInput(Ui::MainWindow *ui, MapBridge *bridge, QObject *parent = nullptr);
+    void resetDomain();
+    bool prepareStations();
+    QString setLocalFiles(const QStringList &paths);
+    NinjaErr makeArmy(NinjaArmyH *army, char **options);
 
 private:
+    void updateTimes();
+    void updateSelection();
+    void publish();
+    bool editing() const;
+    bool local() const { return ui->stationSource->currentIndex() == 1; }
+    QStringList localFiles;
+    QDateTime availableStart, availableEnd;
+    void receiveStations(int version, const QVariantList &rows, bool success);
+
     Ui::MainWindow *ui;
-    QWebEngineView *webEngineView;
+    MapBridge *bridge;
+    int revision = 0;
+    bool ready = false;
+    bool failed = false;
+    QDateTime start, end;
+    QMap<QString, QVariantMap> inView;
+    QMap<QString, QVariantMap> selected;
 
-    NinjaErr ninjaErr;
-
-    QProgressDialog *progress;
-    QFutureWatcher<int> *futureWatcher;
-    QFileSystemModel *stationFileSystemModel;
-    QDateTime maxStationLocalDateTime, minStationLocalDateTime;
-    QVector<QString> stationFiles;
-    QVector<int> stationFileTypes;
-    QVector<QString> openStationFolders;
-
-    int fetchStationFromBbox(NinjaToolsH* ninjaTools,
-                             QVector<int> year,
-                             QVector<int> month,
-                             QVector<int> day,
-                             QVector<int> hour,
-                             QVector<int> minute,
-                             QString elevationFile,
-                             double buffer,
-                             QString units,
-                             QString osTimeZone,
-                             bool fetchLatestFlag,
-                             QString outputPath);
-    int fetchStationByName(NinjaToolsH* ninjaTools,
-                           QVector<int> year,
-                           QVector<int> month,
-                           QVector<int> day,
-                           QVector<int> hour,
-                           QVector<int> minute,
-                           QString elevationFile,
-                           QString stationList,
-                           QString osTimeZone,
-                           bool fetchLatestFlag,
-                           QString outputPath);
-    void fetchStationDataFinished();
-    bool readTimeSeries(QModelIndex row);
-    void readStationTime(QDateTime startUtcDateTime, QDateTime stopUtcDateTime);
-    void updateTimeSteps();
+    NinjaToolsH *tools = nullptr;
+    std::unique_ptr<QTemporaryDir> directory;
+    QList<QByteArray> files;
+    QVector<int> years, months, days, hours, minutes;
 };
-
-#endif // POINTINITIALIZATIONINPUT_H

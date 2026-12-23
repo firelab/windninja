@@ -35,6 +35,7 @@
 #include "gdal_util.h"
 #include "ninja_version.h"
 #include "ui_mainWindow.h"
+#include "mapBridge.h"
 #include <QObject>
 #include <QDir>
 #include <QMessageBox>
@@ -42,22 +43,18 @@
 #include <QTextDocument>
 #include <QTextBlock>
 #include <QDesktopServices>
-#include <QtWebEngineWidgets/qwebengineview.h>
-#include <QProgressDialog>
-
-
 class MenuBar : public QObject
 {
     Q_OBJECT
 
 public:
-    MenuBar(Ui::MainWindow* ui, QWebEngineView *webEngineView, QObject* parent = nullptr);
+    MenuBar(Ui::MainWindow* ui, MapBridge *mapBridge, QObject* parent = nullptr);
 
 public slots:
-    void mapVisualizationLoadFinished();
     void loadMapVisualizationActionTriggered();
 
 signals:
+    void snapshotRequested();
     void writeToConsoleSignal(QString message, QColor color=Qt::black);
 
 private slots:
@@ -93,9 +90,8 @@ private slots:
     void enableConsoleOutputActionToggled(bool toggled);
 
 private:
-    Ui::MainWindow* ui;
-    QWebEngineView *webEngineView;
-    QProgressDialog *progress;
+    MapBridge *mapBridge;
+    Ui::MainWindow *ui;
     QDir dataPath;
 };
 

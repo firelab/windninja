@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WindNinja map</title>
+<link rel="stylesheet" href="maplibre/maplibre-gl.css">
+<style>
+    :root {
+        --ink: #1c3744; --muted: #48616f; --heading: #114954; --panel: white; --footer: #f7fafb;
+        --border: #bacbd2; --edge: #dbe5e9; --hover: #e7f4f6; --selected: #dceff1;
+        --disabled: #edf1f3; --disabled-ink: #75828a; --accent: #126678; --error: #a52320;
+        accent-color: var(--accent);
+    }
+    :root.dark {
+        color-scheme: dark;
+        --ink: #edf5fa; --muted: #bed0da; --heading: #91dce6; --panel: #202c35; --footer: #15212a;
+        --border: #526976; --edge: #394e5c; --hover: #344651; --selected: #196a7c;
+        --disabled: #293943; --disabled-ink: #90a3af; --accent: #79d3df; --error: #ff9797;
+    }
+    body { margin: 0; font: 14px system-ui, sans-serif; color: var(--ink); display: flex;
+           flex-direction: column; height: 100vh; }
+    footer { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px;
+             padding: 0 12px; background: var(--footer); font-size: 13px; max-height: 20vh; overflow: auto; }
+    footer span:empty { display: none; }
+    footer span { padding: 5px 0; }
+    label { display: flex; align-items: center; gap: 6px; }
+    button, select { font: inherit; padding: 5px 10px; }
+    main { flex: 1; min-height: 0; position: relative; }
+    #map { height: 100%; }
+    button, select { color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; }
+    button:not(:disabled), select:not(:disabled), input { cursor: pointer; }
+    button:not(:disabled):hover { background: var(--hover); }
+    button:disabled, select:disabled { color: var(--disabled-ink); background: var(--disabled); }
+    #layers { position: absolute; top: 10px; right: 10px; z-index: 2; max-height: calc(100% - 20px);
+              display: flex; flex-direction: column; max-width: calc(100% - 20px);
+              background: var(--panel); box-shadow: 0 2px 12px #14384438; border-radius: 7px; font-size: 13px; }
+    #layersToggle { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+                    border: 0; padding: 9px 13px; font-weight: 600; color: var(--heading); flex: none; }
+    #layersToggle::after { content: '−'; font-size: 16px; }
+    #layersToggle[aria-expanded="false"]::after { content: '+'; }
+    #layerBody { width: 234px; max-width: 100%; overflow: auto; overscroll-behavior: contain; }
+    section { border-top: 1px solid var(--edge); padding: 10px 13px; }
+    h2 { font-size: 12px; color: var(--heading); margin: 0 0 6px; }
+    section label { min-height: 25px; }
+    section select { min-width: 0; max-width: 100%; flex: 1; padding: 4px; }
+    section input { margin: 0; }
+    input[type=range] { min-width: 0; flex: 1; width: 65px; }
+    section output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+    .slider { color: var(--muted); font-size: 12px; }
+    .actions { display: flex; gap: 5px; flex-wrap: wrap; }
+    .actions button { padding: 5px 7px; flex: 1; white-space: nowrap; }
+    #modelStatus { color: var(--muted); font-size: 12px; }
+    #basemap { width: 100%; }
+    #extents button { display: grid; place-items: center; color: var(--ink); }
+    #extents button:disabled { opacity: 0.38; }
+    #runBar { position: absolute; bottom: 32px; left: 50%; transform: translateX(-50%);
+              z-index: 3; display: flex; gap: 4px; align-items: center; background: var(--panel);
+              border-radius: 6px; box-shadow: 0 2px 10px #14384438; padding: 4px;
+              width: min(520px, calc(100% - 32px)); }
+    #runBar[hidden] { display: none; }
+    #runBar > button { padding: 4px; display: grid; place-items: center; width: 30px; height: 30px; }
+    #runBar > button[aria-pressed="true"] { background: #126678; border-color: #126678; color: white; }
+    #playRuns[aria-pressed="false"] .pauseIcon, #playRuns[aria-pressed="true"] .playIcon { display: none; }
+    #runBar > #run { display: flex; flex: 1; min-width: 0; height: auto; min-height: 30px; padding: 4px 8px; gap: 6px; font-size: 13px; }
+    #runName { flex: 1; white-space: pre-line; overflow-wrap: anywhere; text-align: left; line-height: 1.4; }
+    #runName::first-line { font-weight: 600; }
+    #run::after { content: '▴'; }
+    #run[aria-expanded="true"]::after { content: '▾'; }
+    #runList { position: absolute; bottom: calc(100% + 5px); left: 0; right: 0;
+               max-height: min(45vh, 300px); overflow: auto; overscroll-behavior: contain;
+               background: var(--panel); padding: 4px; border-radius: 6px; box-shadow: 0 2px 12px #14384438; }
+    #runList button { display: block; width: 100%; border: none; text-align: left;
+                      font-size: 13px; padding: 8px; white-space: pre-line; overflow-wrap: anywhere; }
+    #runList button[aria-current="true"] { background: var(--selected); font-weight: 600; }
+    #runList button:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+    #runBar:not([hidden]) ~ #legend { bottom: 108px; max-height: calc(50% - 40px); }
+    #runBar:not([hidden]) ~ #layers { max-height: calc(100% - 118px); }
+    #drawHint { z-index: 3; position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+                background: #123a57; color: white; padding: 6px 10px; pointer-events: none; }
+    .domain-handle { width: 13px; height: 13px; border: 2px solid #0075bb;
+                     background: white; border-radius: 50%; cursor: move; }
+    #flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    [hidden] { display: none; }
+    #legend { position: absolute; left: 12px; bottom: 28px; z-index: 1; width: min(144px, 43%);
+              max-height: 55%; overflow: auto; background: var(--panel); border-radius: 7px;
+              box-shadow: 0 2px 12px #14384438; }
+    #legend img:not([hidden]) { display: block; width: 100%; }
+    #originalScale summary { padding: 5px 9px; border-top: 1px solid var(--edge);
+                             color: var(--accent); cursor: pointer; font-size: 12px; }
+    #message { flex: 1; overflow-wrap: anywhere; }
+    #message.error { color: var(--error); }
+    .station-history { width: min(410px, 80vw); max-height: 55vh; overflow: auto;
+                       font: 12px/1.45 system-ui, sans-serif; color: var(--muted); }
+    .station-history strong { display: block; padding-right: 18px; color: var(--ink); font-size: 14px; }
+    .station-history [role=status] { margin-top: 6px; }
+    .station-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .station-charts svg { width: 100%; background: #f5f9fb; border-radius: 5px; fill: var(--muted); font-size: 11px; }
+    .station-charts circle:hover { stroke: var(--ink); stroke-width: 1.5; }
+    @media (max-width: 430px) { .station-charts { grid-template-columns: 1fr; } }
+    #fireLayers label::after { content: ''; width: 9px; height: 9px; border-radius: 50%;
+                               background: var(--marker); order: -1; }
+    #fireLayers input { order: -2; }
+    #fireLayers small { margin-left: auto; color: var(--muted); text-align: right; }
+    .dark .maplibregl-ctrl-group, .dark .maplibregl-popup-content,
+    .dark .maplibregl-ctrl-attrib { background-color: var(--panel); color: var(--ink); }
+    .dark .maplibregl-ctrl-attrib a { color: var(--muted); }
+    .dark .maplibregl-ctrl-group button { border-color: var(--edge); }
+    .dark .maplibregl-ctrl-icon, .dark .maplibregl-ctrl-attrib-button { filter: invert(1); }
+    .dark .maplibregl-popup-tip { filter: brightness(0.18); }
+    .dark .station-charts svg { background: var(--footer); }
+    .dark .station-charts line { stroke: var(--edge); }
+    .dark .station-charts [fill] { filter: brightness(1.85); }
+</style>
+</head>
+<body>
+<main>
+    <div id="map"></div>
+    <div id="extents" class="maplibregl-ctrl maplibregl-ctrl-group">
+        <button id="fitDomain" title="Fit domain" aria-label="Fit domain" disabled>
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M2 7V2h5m6 0h5v5m0 6v5h-5m-6 0H2v-5"/>
+                <rect x="5.5" y="6.5" width="9" height="7"/>
+            </svg>
+        </button>
+    </div>
+    <nav id="runBar" aria-label="Simulation runs" hidden>
+        <button id="playRuns" title="Play timesteps" aria-label="Play timesteps" aria-pressed="false">
+            <svg width="17" height="17" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+                <path class="playIcon" d="M4 2l12 7-12 7z"/>
+                <path class="pauseIcon" d="M4 2h4v14H4zM11 2h4v14h-4z"/>
+            </svg>
+        </button>
+        <button id="repeatRuns" title="Repeat timesteps" aria-label="Repeat timesteps" aria-pressed="false">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 9V8a3 3 0 0 1 3-3h11m-3-3 3 3-3 3M17 11v1a3 3 0 0 1-3 3H3m3 3-3-3 3-3"/>
+            </svg>
+        </button>
+        <button id="previousRun" title="Previous run" aria-label="Previous run" disabled>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M12 2 3 8l9 6z"/></svg>
+        </button>
+        <button id="run" aria-controls="runList" aria-expanded="false" aria-label="Select simulation run">
+            <span id="runName"></span>
+        </button>
+        <div id="runList" role="group" aria-label="Simulation timesteps" hidden></div>
+        <button id="nextRun" title="Next run" aria-label="Next run" disabled>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2l9 6-9 6z"/></svg>
+        </button>
+    </nav>
+    <aside id="layers" aria-label="Map layers">
+        <button id="layersToggle" aria-controls="layerBody" aria-expanded="true">Layers</button>
+        <div id="layerBody">
+            <section>
+                <h2><label for="basemap">Basemap</label></h2>
+                <select id="basemap" disabled>
+                    <option value="streets">Streets</option>
+                    <option value="satellite">Satellite</option>
+                    <option value="topographic">Topographic</option>
+                    <option value="usgs">USGS Topographic</option>
+                    <option value="forest">Forest Service Topographic</option>
+                    <option value="none">None (offline)</option>
+                </select>
+            </section>
+            <section>
+                <h2>Surface</h2>
+                <label><input id="boundary" type="checkbox" checked disabled>DEM boundary</label>
+                <label><input id="showDem" type="checkbox" checked disabled>DEM elevation</label>
+                <label class="slider">Opacity
+                    <input id="demOpacity" type="range" min="0" max="100" value="78" disabled aria-label="DEM opacity">
+                    <output id="demPercent" for="demOpacity">78%</output>
+                </label>
+                <label><input id="terrain" type="checkbox" disabled>3D terrain</label>
+                <label class="slider" id="relief" hidden>Relief
+                    <input id="scale" type="range" min="0.5" max="3" step="0.1" value="1">
+                    <output id="factor" for="scale">1.0×</output>
+                </label>
+            </section>
+            <section id="fireLayers">
+                <h2>Fire activity</h2>
+                <label title="Current NIFC incidents and available fire perimeters"><input id="fire-active" type="checkbox">Active incidents<small id="fire-active-status" role="status"></small></label>
+                <small id="fire-perimeters-status" role="status"></small>
+                <label title="NIFC fires discovered or declared out in the last 7 days"><input id="fire-recent" type="checkbox">Recent incidents<small id="fire-recent-status" role="status"></small></label>
+                <label title="Last 48 hours."><input id="fire-modis" type="checkbox">MODIS hotspots<small id="fire-modis-status" role="status"></small></label>
+                <label title="Last 48 hours."><input id="fire-viirs" type="checkbox">VIIRS hotspots<small id="fire-viirs-status" role="status"></small></label>
+            </section>
+            <section id="setupTools" hidden>
+                <h2>Observations</h2>
+                <label><input id="stations" type="checkbox">Weather stations</label>
+            </section>
+            <section>
+                <h2>Simulation results</h2>
+                <label><input id="vectors" type="checkbox" checked disabled>Wind vectors</label>
+                <label class="slider">Opacity
+                    <input id="windOpacity" type="range" min="0" max="100" value="94" disabled aria-label="Vector opacity">
+                    <output id="windPercent" for="windOpacity">94%</output>
+                </label>
+                <label class="slider" title="Adjust simulation and weather model arrows">Thickness
+                    <input id="windThickness" type="range" min="50" max="300" step="10" value="100" disabled aria-label="Wind vector thickness">
+                    <output id="thicknessPercent" for="windThickness">100%</output>
+                </label>
+                <label>Spacing
+                    <select id="spacing" disabled>
+                        <option value="4">Every fourth cell</option>
+                        <option value="2">Every other cell</option>
+                        <option value="1" selected>All cells</option>
+                    </select>
+                </label>
+                <label><input id="particles" type="checkbox" disabled>Particle flow</label>
+                <label><input id="showLegend" type="checkbox" checked disabled>Wind legend</label>
+                <label><input id="model" type="checkbox" disabled>Weather model winds</label>
+                <div id="modelStatus" role="status"></div>
+            </section>
+            <section class="actions">
+                <button id="clearWind" disabled>Clear results</button>
+            </section>
+        </div>
+    </aside>
+    <div id="drawHint" hidden>Drag across the map to select the download area</div>
+    <canvas id="flow" hidden></canvas>
+    <aside id="legend" hidden aria-label="Wind speed legend">
+        <img id="speedKey" alt="Wind speed">
+        <details id="originalScale" hidden>
+            <summary>Original scale and units</summary>
+            <img id="originalBitmap" alt="Original wind speed legend">
+        </details>
+    </aside>
+</main>
+<footer>
+    <span role="status" id="message">Starting MapLibre…</span>
+    <span id="flowStatus"></span>
+    <span id="demStatus" role="status"></span>
+    <span id="stationStatus" role="status"></span>
+    <span id="terrainError" role="status"></span>
+    <span id="tileError" role="status"></span>
+    <span id="counts"></span>
+</footer>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="maplibre/maplibre-gl.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/flatgeobuf-geojson.min.js"></script>
+<script src="js/windField.js"></script>
+<script src="js/windFlow.js"></script>
+<script src="js/basemaps.js"></script>
+<script src="js/stationUrl.js"></script>
+<script src="js/stationHistory.js"></script>
+<script src="js/mapSetup.js"></script>
+<script src="js/windLegend.js"></script>
+<script src="js/fireLayers.js"></script>
+<script src="js/windPreview.js"></script>
+<script id="startMap">
+    try {
+        startMap();
+    } catch (error) {
+        statusText('MapLibre could not start. Check WebGL support. ' + error.message, true);
+    }
+</script>
+</body>
+</html>
