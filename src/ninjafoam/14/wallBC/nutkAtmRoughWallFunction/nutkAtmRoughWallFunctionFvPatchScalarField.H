@@ -2,7 +2,7 @@
   =========                 |
   \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
    \\    /   O peration     |
-    \\  /    A nd           | Copyright (C) 2011-2023 OpenFOAM Foundation
+    \\  /    A nd           | Copyright (C) 2011-2026 OpenFOAM Foundation
      \\/     M anipulation  |
 -------------------------------------------------------------------------------
 License
@@ -27,7 +27,7 @@ Class
 Description
     This boundary condition provides a turbulent kinematic viscosity for
     atmospheric velocity profiles.  It is designed to be used in conjunction
-    with the atmBoundaryLayerInletVelocity boundary condition.  The values
+    with the atmosphericBoundaryLayerVelocity boundary condition.  The values
     are calculated using:
 
         \f[
@@ -65,11 +65,14 @@ Usage
     In the end, the openfoam8 and openfoam 2.2.0 versions of all the nut wall functions
     for this nut wall function seemed to be the same, but it was still helpful to setup
     a separate code from the libatmosphericModels library for WindNinja.
-    The model has been updated to match openfoam 11 nutAtmRoughWallFunctionFvPatchScalarField,
+    The model has been updated to match openfoam 14 nutAtmosphericBoundaryLayerWallFunctionFvPatchScalarField,
+    where able, the model matches, but the storage and use of z0 in there is now stored in upper levels,
+    I took the past openfoam 11 style for z0, looking at other BCs in foam 14 to get the mapping and constructing right for z0,
     looks to be working well.
 
 See also
     Foam::nutkWallFunctionFvPatchField
+    Foam::nutAtmosphericBoundaryLayerWallFunctionFvPatchScalarField
 
 SourceFiles
     nutkAtmRoughWallFunctionFvPatchScalarField.C
@@ -132,7 +135,7 @@ public:
             const nutkAtmRoughWallFunctionFvPatchScalarField&,
             const fvPatch&,
             const DimensionedField<scalar, fvMesh>&,
-            const fvPatchFieldMapper&
+            const fieldMapper&
         );
 
         //- Disallow copy without setting internal field reference
@@ -165,7 +168,12 @@ public:
 
         // Access functions
 
-            // Return z0
+            //- Return z0 value
+            const scalarField& z0() const
+            {
+                return z0_;
+            }
+            //- Return reference to z0 to allow adjustment
             scalarField& z0()
             {
                 return z0_;
@@ -175,11 +183,7 @@ public:
         // Mapping functions
 
             //- Map the given fvPatchField onto this fvPatchField
-            virtual void map
-            (
-                const fvPatchScalarField&,
-                const fvPatchFieldMapper&
-            );
+            virtual void map(const fvPatchScalarField&, const fieldMapper&);
 
             //- Reset the fvPatchField to the given fvPatchField
             //  Used for mesh to mesh mapping
@@ -190,6 +194,12 @@ public:
 
             //- Write
             virtual void write(Ostream&) const;
+
+
+    // Member Operators
+
+        //- Inherit assignment
+        using nutkWallFunctionFvPatchScalarField::operator=;
 };
 
 

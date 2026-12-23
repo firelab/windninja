@@ -135,12 +135,12 @@ Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::logProfileTurbule
 )
 :
     fixedValueFvPatchScalarField(p, iF, dict, false),
-    UfreeStream_(readScalar(dict.lookup("UfreeStream"))),
-    uDirection_(dict.lookup("uDirection")),
-    inputWindHeight_Veg_(readScalar(dict.lookup("inputWindHeight_Veg"))),
-    z0_(readScalar(dict.lookup("z0"))),
-    Rd_(readScalar(dict.lookup("Rd"))),
-    firstCellHeight_(readScalar(dict.lookup("firstCellHeight"))),
+    UfreeStream_(dict.lookup<scalar>("UfreeStream", dimVelocity)),
+    uDirection_(dict.lookup<vector>("uDirection", dimless)),
+    inputWindHeight_Veg_(dict.lookup<scalar>("inputWindHeight_Veg", dimLength)),
+    z0_(dict.lookup<scalar>("z0", dimLength)),
+    Rd_(dict.lookup<scalar>("Rd", dimLength)),
+    firstCellHeight_(dict.lookup<scalar>("firstCellHeight", dimLength)),
     relativeHeight_(0)
 {
     setTerrainHeights();
@@ -153,7 +153,7 @@ Foam::logProfileTurbulentKineticEnergyInletFvPatchScalarField::logProfileTurbule
     const logProfileTurbulentKineticEnergyInletFvPatchScalarField& ptf,
     const fvPatch& p,
     const DimensionedField<scalar, fvMesh>& iF,
-    const fvPatchFieldMapper& mapper
+    const fieldMapper& mapper
 )
 :
     fixedValueFvPatchScalarField(ptf, p, iF, mapper),

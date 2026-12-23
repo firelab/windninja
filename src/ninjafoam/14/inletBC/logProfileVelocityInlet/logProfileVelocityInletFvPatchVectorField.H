@@ -166,7 +166,7 @@ public:
             const logProfileVelocityInletFvPatchVectorField&,
             const fvPatch&,
             const DimensionedField<vector, fvMesh>&,
-            const fvPatchFieldMapper&
+            const fieldMapper&
         );
 
         //- Disallow copy without setting internal field reference
@@ -280,6 +280,11 @@ public:
 
         //- Write
         virtual void write(Ostream&) const;
+
+    // Member Operators
+
+        //- Inherit assignment
+        using fixedValueFvPatchVectorField::operator=;
 };
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
