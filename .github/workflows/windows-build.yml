@@ -148,6 +148,7 @@ jobs:
           if errorlevel 1 exit /b 1
           cmake -S . -B build -G Ninja ^
             -DCMAKE_BUILD_TYPE=Release ^
+            -DPHONE_HOME_QUERIES=${{ github.event_name == 'pull_request' && 'OFF' || 'ON' }} ^
             -DWINDNINJA_LIBOMP_ROOT="%RUNNER_TEMP%\libomp" ^
             -DCMAKE_TOOLCHAIN_FILE="%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake" ^
             -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALL_OPTIONS=--clean-after-build ^
@@ -246,151 +247,56 @@ jobs:
             dist/*.exe.sha256
           if-no-files-found: error
           compression-level: 0
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 0 }}
+
+      - name: Upload test diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-test-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: build/Testing/Temporary/Last*.log
 
   verify-installer:
     timeout-minutes: 30
     needs: build
     runs-on: windows-2022
     steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: windows-installer
 
       - name: Install and check the packaged application
         shell: pwsh
-        run: |
-          $installer = Get-Item WindNinja-*-win64.exe
-          $expected = (Get-Content "$($installer.FullName).sha256").Split(' ')[0]
-          if ((Get-FileHash $installer.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
-          $root = "$env:RUNNER_TEMP\WindNinja"
-          $setup = Start-Process $installer.FullName -ArgumentList "/S /D=$root" -Wait -PassThru
-          if ($setup.ExitCode) { throw "Installer exited with $($setup.ExitCode)" }
-          foreach ($file in 'bin\WindNinja.exe', 'bin\QtWebEngineProcess.exe',
-                   'bin\platforms\qwindows.dll', 'bin\resources\icudtl.dat',
-                   'bin\etc\controlDict', 'share\windninja\licenses\OpenFOAM\COPYING',
-                   'bin\platforms\linux64mingw-w64DPOpt\bin\simpleFoam.exe',
-                   'bin\platforms\linux64mingw-w64DPOpt\lib\libWindNinja.dll',
-                   'bin\libomp.dll', 'share\windninja\licenses\llvm-openmp\LICENSE.TXT', 'share\windninja\date_time_zonespec.csv',
-                   'share\windninja\proj-data\data\proj.db') {
-            if (!(Test-Path "$root\$file")) { throw "Missing installed file: $file" }
-          }
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          & "$root\bin\WindNinja_cli.exe" --help
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        run: ./scripts/ci/windows-install.ps1
 
       - name: Verify installed curl uses the Windows certificate store
         shell: pwsh
-        run: |
-          $bin = "$env:RUNNER_TEMP\WindNinja\bin"
-          $env:PATH = "$bin;$env:SystemRoot\System32;$env:SystemRoot"
-          $curl = Get-ChildItem "$bin\*curl*.dll"
-          if ($curl.Count -ne 1) { throw "Expected one installed curl DLL" }
-          Add-Type -TypeDefinition @"
-          using System;
-          using System.Runtime.InteropServices;
-          public static class InstalledCurl {
-              [DllImport(@"$($curl.FullName)", CallingConvention = CallingConvention.Cdecl)]
-              public static extern IntPtr curl_version();
-          }
-          "@
-          $version = [Runtime.InteropServices.Marshal]::PtrToStringAnsi([InstalledCurl]::curl_version())
-          Write-Host $version
-          if ($version -notmatch 'Schannel') { throw 'Expected Schannel for Windows TLS trust' }
+        run: ./scripts/ci/windows-curl.ps1
 
       - name: Compare installed solver output with one and two threads
         shell: pwsh
-        run: |
-          $root = "$env:RUNNER_TEMP\WindNinja"
-          $examples = "$root\etc\windninja\example-files"
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          foreach ($threads in 1, 2) {
-            $out = New-Item -ItemType Directory "$env:RUNNER_TEMP\wind-$threads"
-            $cfg = "$out\run.cfg"
-            Get-Content "$examples\cli_domainAverage.cfg" |
-              Where-Object { $_ -notmatch '^write_(goog|shapefile|farsite)' } |
-              ForEach-Object {
-                $_ -replace '^num_threads .*', "num_threads = $threads" -replace '^elevation_file .*', "elevation_file = $examples\missoula_valley.tif"
-              } | Set-Content $cfg
-            Add-Content $cfg "output_path = $out"
-            & "$root\bin\WindNinja_cli.exe" $cfg
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          foreach ($field in 'vel', 'ang') {
-            $one = Get-FileHash "$env:RUNNER_TEMP\wind-1\*_$field.asc"
-            $two = Get-FileHash "$env:RUNNER_TEMP\wind-2\*_$field.asc"
-            if (!$one -or $one.Hash -ne $two.Hash) { throw "Different or missing $field grids" }
-          }
+        run: ./scripts/ci/windows-mass.ps1
 
       - name: Launch installed GUI without developer tools on PATH
         shell: pwsh
-        run: |
-          $bin = "$env:RUNNER_TEMP\WindNinja\bin"
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $gui = Start-Process "$bin\WindNinja.exe" -WorkingDirectory $bin -PassThru
-          try {
-            # Allow the splash screen to close before checking the main window.
-            if ($gui.WaitForExit(10000)) { throw "GUI exited with $($gui.ExitCode)" }
-            $gui.Refresh()
-            if ($gui.MainWindowHandle -eq [IntPtr]::Zero -or !$gui.Responding) {
-              throw 'No responsive WindNinja window'
-            }
-            $modules = $gui.Modules.FileName
-            if ($modules -notcontains "$bin\libomp.dll" -or ($modules -match '\\(libomp140.*|vcomp140)\.dll$')) {
-              throw 'GUI did not load the packaged LLVM OpenMP runtime exclusively'
-            }
-          } finally {
-            if (!$gui.HasExited) { $gui.Kill() }
-          }
+        run: ./scripts/ci/windows-gui.ps1
 
       - name: Run installed OpenFOAM solver in serial and parallel
         shell: pwsh
         timeout-minutes: 15
-        run: |
-          $root = "$env:RUNNER_TEMP\WindNinja"
-          $examples = "$root\etc\windninja\example-files"
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $platform = "$root\bin\platforms\linux64mingw-w64DPOpt"
-          Write-Host "VC++ 2010 runtime present: $(Test-Path "$env:SystemRoot\System32\msvcr100.dll")"
-          # Exercise the native loader separately so a missing transitive DLL
-          # reports its Windows status code instead of a generic solver error.
-          $systemPath = $env:PATH
-          $env:PATH = "$platform\bin;$platform\lib;$systemPath"
-          $env:WM_PROJECT_DIR = "$root\bin"
-          & "$platform\bin\blockMesh.exe" -help
-          if ($LASTEXITCODE) { throw "blockMesh startup failed: $LASTEXITCODE" }
-          $env:PATH = $systemPath
-          Remove-Item Env:WM_PROJECT_DIR
-          foreach ($threads in 1, 2) {
-            $out = New-Item -ItemType Directory "$env:RUNNER_TEMP\foam-$threads"
-            $cfg = "$out\run.cfg"
-            # Short installation smoke test, not a convergence benchmark.
-            Get-Content "$examples\cli_momentumSolver_diurnal.cfg" |
-              ForEach-Object {
-                $_ -replace '^num_threads .*', "num_threads = $threads" `
-                   -replace '^elevation_file .*', "elevation_file = $examples\missoula_valley.tif" `
-                   -replace '^number_of_iterations .*', 'number_of_iterations = 50' `
-                   -replace '^write_goog_output .*', 'write_goog_output = false' `
-                   -replace '^write_ascii_output .*', 'write_ascii_output = true'
-              } | Set-Content $cfg
-            Add-Content $cfg "output_path = $out"
-            $started = Get-Date
-            & "$root\bin\WindNinja_cli.exe" $cfg | Tee-Object -FilePath "$out\run.log"
-            if ($LASTEXITCODE) {
-              $status = '0x{0:X8}' -f $LASTEXITCODE
-              Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=$started} -ErrorAction SilentlyContinue |
-                Where-Object { $_.Message -match 'WindNinja_cli' } |
-                Select-Object -ExpandProperty Message
-              Get-ChildItem $examples -Recurse -Filter 'log.*' | ForEach-Object {
-                Write-Host $_.FullName
-                Get-Content $_ -Tail 25
-              }
-              throw "OpenFOAM failed with $threads process(es), CLI exit code $status"
-            }
-            if (!(Select-String -Quiet -Path "$out\run.log" -Pattern 'Sampling at requested output height')) {
-              throw 'OpenFOAM did not reach output sampling'
-            }
-            foreach ($field in 'vel', 'ang') {
-              $grid = Get-Item "$out\*_$field.asc"
-              if (!$grid -or !$grid.Length) { throw "Missing OpenFOAM $field grid" }
-            }
-          }
+        run: ./scripts/ci/windows-openfoam.ps1
+
+      - name: Upload installed solver logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-solver-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/foam-*/run.log
