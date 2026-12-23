@@ -55,6 +55,9 @@ set(TEST_SOURCES test_main.cpp
                  test_stl.cpp
                  test_rmtree.cpp
                  test_utm.cpp)
+if(WINDNINJA_EXPERIMENTAL_STENCIL)
+    set(TEST_SOURCES ${TEST_SOURCES} test_stencil_candidate.cpp)
+endif()
 if(WITH_LCP_CLIENT)
     set(TEST_SOURCES ${TEST_SOURCES} test_landfireclient.cpp)
 endif(WITH_LCP_CLIENT)
@@ -367,6 +370,27 @@ add_test(rmtree_sym_2
          ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=rmtree/rmtree_sym_2)
 add_test(rmtree_sym_3
          ${EXECUTABLE_OUTPUT_PATH}/test_main --run_test=rmtree/rmtree_sym_3)
+if(WINDNINJA_EXPERIMENTAL_STENCIL)
+    add_test(NAME test_stencil_candidate
+             COMMAND test_main --run_test=stencil_candidate/*)
+    if(OPENMP_SUPPORT AND OpenMP_CXX_FOUND)
+        set_tests_properties(test_stencil_candidate PROPERTIES
+                             ENVIRONMENT "OMP_NUM_THREADS=1;OMP_DYNAMIC=FALSE")
+        add_test(NAME test_stencil_candidate_parallel
+                 COMMAND test_main --run_test=stencil_candidate/*)
+        set_tests_properties(test_stencil_candidate_parallel PROPERTIES
+                             ENVIRONMENT "OMP_NUM_THREADS=4;OMP_DYNAMIC=FALSE"
+                             PROCESSORS 4)
+    endif()
+endif()
+if(TARGET WindNinja_cli)
+    add_test(NAME test_mass_solver_selection
+             COMMAND ${CMAKE_COMMAND}
+                     "-DCLI=$<TARGET_FILE:WindNinja_cli>"
+                     "-DDATA=${PROJECT_SOURCE_DIR}/data"
+                     "-DSTENCIL=${WINDNINJA_EXPERIMENTAL_STENCIL}"
+                     -P "${CMAKE_CURRENT_SOURCE_DIR}/test_mass_solver_selection.cmake")
+endif()
 if(RUN_CFG_TESTS)
     message(STATUS "Generating cli tests...")
     file(GLOB cfgtests ${PROJECT_SOURCE_DIR}/autotest/config/pass/*.cfg)
