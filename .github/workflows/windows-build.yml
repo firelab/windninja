@@ -3,7 +3,7 @@ name: Windows build
 on:
   push:
     branches: [master, windows-build-automation]
-    tags: ['v*']
+    tags: ['[0-9]*', 'v[0-9]*']
   pull_request:
     branches: [master, gui-maplibre]
   workflow_dispatch:
@@ -175,6 +175,9 @@ jobs:
             New-Item -ItemType Directory -Path "data\$name-data" -Force
             New-Item -ItemType Junction -Path "data\$name-data\data" -Target "$deps\share\$name" -Force
           }
+          # CMake skips the JavaScript map suite if Node is missing or too old.
+          $tests = ctest --test-dir build -C Release -N
+          if ($LASTEXITCODE -or !($tests -match 'test_fgbz_reader')) { throw 'Missing JavaScript map tests' }
           # Keep the live-service exclusions aligned with testing.yml.
           $exclude = 'landfire|cfg_ucar_ndfd|cfg_ucar_gfs|rtma|cfg_ucar_nam|cfg_wx1_config|cfg_nomads_arw_ak|cfg_nomads_arw_conus|cfg_nomads_nam_ak|cfg_nomads_nam_conus|cfg_nomads_fv3_ak|nomads_fv3_conus|cfg_nomads_nam_na'
           ctest --test-dir build -C Release --no-tests=error --output-on-failure --timeout 600 -E $exclude
