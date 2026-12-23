@@ -1,0 +1,31 @@
+name: Live weather services
+
+on:
+  schedule:
+    - cron: '17 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  network:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install dependencies
+        env:
+          NINJA_GUI: 'OFF'
+          INSTALL_OPENFOAM: 'OFF'
+        run: scripts/build_deps_ubuntu_2204.sh
+      - name: Build CLI and integration tests
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DSKIP_GETDATE=ON \
+            -DDISABLE_THREDDS_UPDATE=ON -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON \
+            -DNINJA_CLI=ON -DNINJA_GUI=OFF
+          cmake --build build --parallel 4 --target WindNinja_cli test_main
+      - name: Test live weather services
+        env:
+          WINDNINJA_DATA: ${{ github.workspace }}/data
+        run: ctest --test-dir build --no-tests=error --output-on-failure --timeout 600 -L network -LE excluded_service
