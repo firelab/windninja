@@ -29,6 +29,23 @@
 
 #include "gcp_wx_init.h"
 
+namespace
+{
+std::string hrrrObject(const std::string& date, const std::string& hour)
+{
+    return "high-resolution-rapid-refresh/hrrr." + date + "/conus/hrrr.t" + hour + "z.wrfsfcf00.grib2";
+}
+
+const char* const publicStorage = "/vsicurl/https://storage.googleapis.com/";
+
+bool hasStorageCredentials()
+{
+    const auto configured = [](const char* name) { return *CPLGetConfigOption(name, "") != '\0'; };
+    return (configured("GS_SECRET_ACCESS_KEY") && configured("GS_ACCESS_KEY_ID")) ||
+           (configured("GS_OAUTH2_PRIVATE_KEY_FILE") && configured("GS_OAUTH2_CLIENT_EMAIL"));
+}
+}
+
 GCPWxModel::GCPWxModel(GCPWxModel const&A) : wxModelInitialization(A) 
 {
 
@@ -161,19 +178,6 @@ std::string GCPWxModel::fetchForecast(std::string demFile, int nhours, std::stri
 {
     (void)timeZoneString;
 
-    if(CPLGetConfigOption("GS_SECRET_ACCESS_KEY", NULL) == NULL || CPLGetConfigOption("GS_ACCESS_KEY_ID", NULL) == NULL)
-    {
-        if(CPLGetConfigOption("GS_OAUTH2_PRIVATE_KEY_FILE", NULL) == NULL || CPLGetConfigOption("GS_OAUTH2_CLIENT_EMAIL", NULL) == NULL)
-        {
-            throw std::runtime_error(
-                "Missing required GCS credentials. One of the following pairs of environment variables must be set:\n"
-                "GS_SECRET_ACCESS_KEY and GS_ACCESS_KEY_ID \n"
-                "                OR \n"
-                "GS_OAUTH2_PRIVATE_KEY_FILE and GS_OAUTH2_CLIENT_EMAIL"
-            );
-        }
-    }
-
     if (pfnProgress)
     {
         pfnProgress(0.0, "Starting download...", NULL);
@@ -225,11 +229,10 @@ std::string GCPWxModel::fetchForecast(std::string demFile, int nhours, std::stri
         hourSS << std::setw(2) << std::setfill('0') << dt.time_of_day().hours();
         std::string hourStr = hourSS.str();
 
-        std::string idxUrl = "https://storage.googleapis.com/high-resolution-rapid-refresh/hrrr." + dateStr +
-                             "/conus/hrrr.t" + hourStr + "z.wrfsfcf00.grib2.idx";
+        const std::string idxUrl = publicStorage + hrrrObject(dateStr, hourStr) + ".idx";
         std::string localIdxPath = tmp + "hrrr." + dateStr + "t" + hourStr + "z.idx";
 
-        VSILFILE *fpRemote = VSIFOpenL(("/vsicurl/" + idxUrl).c_str(), "r");
+        VSILFILE *fpRemote = VSIFOpenL(idxUrl.c_str(), "r");
         if (!fpRemote) {
             CPLError(CE_Warning, CPLE_AppDefined, "Failed to open remote idx file: %s", idxUrl.c_str());
             continue;
@@ -434,8 +437,10 @@ int GCPWxModel::fetchData( boost::posix_time::ptime dt, std::string outPath, std
     hourSS << std::setw(2) << std::setfill('0') << dt.time_of_day().hours();
     std::string hourStr = hourSS.str();
 
-    std::string srcFile = "/vsigs/high-resolution-rapid-refresh/hrrr." + dateStr +
-                        "/conus/hrrr.t" + hourStr + "z.wrfsfcf00.grib2";
+    // Use range reads on the public object without changing GDAL authentication
+    // for other buckets. Preserve signed access for explicitly configured users.
+    const std::string srcFile = (hasStorageCredentials() ? "/vsigs/" : publicStorage) +
+                                hrrrObject(dateStr, hourStr);
     std::string outFile = outPath + "hrrr." + dateStr + "t" + hourStr + "z." + "wrfsfcf00.tif";
 
     std::vector<const char*> cstrArgs;

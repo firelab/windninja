@@ -38,8 +38,10 @@
 
 #include "fetch_factory.h"
 #include "ninja.h"
+#include "ninja_init.h"
 
 #include "cpl_conv.h"
+#include "cpl_http.h"
 
 #include "gdal_priv.h"
 
@@ -97,6 +99,50 @@ struct SrtmTestData
 ******************************************************************************/
 
 BOOST_FIXTURE_TEST_SUITE( srtm, SrtmTestData )
+
+BOOST_AUTO_TEST_CASE( https_verification )
+{
+    BOOST_REQUIRE_EQUAL(NinjaInitialize(), 0);
+    BOOST_CHECK(!CPLTestBool(CPLGetConfigOption("GDAL_HTTP_UNSAFESSL", "NO")));
+    NinjaFinalize();
+}
+
+BOOST_AUTO_TEST_CASE( credential_logging )
+{
+    const char* key = "synthetic-srtm-key";
+    CPLConfigOptionSetter customKey("CUSTOM_SRTM_API_KEY", key, false);
+    CPLConfigOptionSetter debug("CPL_DEBUG", "ON", false);
+    std::string messages, request;
+    CPLErrorHandlerPusher capture([](CPLErr, CPLErrorNum, const char* message) {
+        *static_cast<std::string*>(CPLGetErrorHandlerUserData()) += message;
+    }, &messages);
+    fetch = FetchFactory::GetSurfaceFetch(FetchFactory::SRTM);
+    BOOST_REQUIRE(fetch);
+
+    auto unauthorized = [](const char* url, CSLConstList, GDALProgressFunc, void*,
+                           CPLHTTPFetchWriteFunc, void*, void* data) {
+        *static_cast<std::string*>(data) = url;
+        CPLDebug("HTTP", "Request %s", url);
+        CPLError(CE_Failure, CPLE_AppDefined, "Failed %s", url);
+        auto* result = static_cast<CPLHTTPResult*>(CPLCalloc(1, sizeof(CPLHTTPResult)));
+        result->nStatus = 1;
+        result->pszErrBuf = CPLStrdup("HTTP error code : 401");
+        result->pabyData = reinterpret_cast<GByte*>(CPLStrdup(url));
+        result->nDataLen = strlen(url);
+        return result;
+    };
+    BOOST_REQUIRE(CPLHTTPPushFetchCallback(unauthorized, &request));
+    struct PopCallback
+    {
+        ~PopCallback() { CPLHTTPPopFetchCallback(); }
+    } cleanup;
+    double bounds[] = {44.02490234, -113.46344614, 43.78321522, -113.74969343};
+    BOOST_CHECK(fetch->FetchBoundingBox(bounds, 30.0, pszFilename.c_str(), nullptr) < 0);
+    BOOST_CHECK(request.find(key) != std::string::npos);
+    BOOST_CHECK(messages.find(key) == std::string::npos);
+    BOOST_CHECK(messages.find("bad API key") != std::string::npos);
+    BOOST_CHECK_EQUAL(CPLGetConfigOption("CPL_DEBUG", ""), "ON");
+}
 
 /**
 * Test bounding box region fetching functionality on US map.

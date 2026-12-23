@@ -29,6 +29,8 @@
 
 #ifdef WITH_LCP_CLIENT
 #include "landfireclient.h"
+#include "sensitive_http.h"
+#include "landfire_priority.h"
 
 #define SIZE (1024)
 
@@ -142,17 +144,7 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
      *  Request a Model via the lfps.usgs.gov REST client
      *-----------------------------------------------------------------------------*/
 
-    const char* pszPriorityCode =
-        CPLGetConfigOption("LF_PRIORITY_CODE", NULL);
-
-    const char* pszPriorityString = "";
-
-    if( pszPriorityCode != NULL )
-    {
-        pszPriorityString =
-            CPLSPrintf(LF_PRIORITY_TEMPLATE, pszPriorityCode);
-    }
-
+    const std::string priority = landfirePriorityQuery(CPLGetConfigOption("LF_PRIORITY_CODE", nullptr));
     pszUrl = CPLSPrintf(
         LF_REQUEST_TEMPLATE,
         nEpsgCode,
@@ -161,17 +153,17 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
         bbox[2],
         bbox[1],
         bbox[0],
-        pszPriorityString
+        priority.c_str()
         );
 
     CPLFree( (void*)pszProduct );
-    CPLDebug("LCP_CLIENT", "Request URL: %s", pszUrl);
-    m_poResult = CPLHTTPFetch( pszUrl, NULL );
+    CPLDebug("LCP_CLIENT", "Submitting LANDFIRE request (priority: %s)", priority.empty() ? "no" : "yes");
+    m_poResult = fetchSensitiveUrl(pszUrl);
     CHECK_HTTP_RESULT("Failed to get download URL.");
 
-    if( strstr((const char*)m_poResult->pabyData, "\"success\":\"false\"") )
+    if( !m_poResult->pabyData || strstr((const char*)m_poResult->pabyData, "\"success\":\"false\"") )
     {
-        CPLError(CE_Failure, CPLE_AppDefined, "Landfire server returned error: %s", (const char*)m_poResult->pabyData);
+        CPLError(CE_Failure, CPLE_AppDefined, "LANDFIRE rejected the download request.");
         CPLHTTPDestroyResult(m_poResult);
         return SURF_FETCH_E_TIMEOUT;
     }
@@ -179,21 +171,12 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
      /*-----------------------------------------------------------------------------
      *  Parse the JSON result of the request
      *-----------------------------------------------------------------------------*/
-    CPLDebug("LCP_CLIENT", "JSON Response: %s", m_poResult->pabyData);
 
     char **papszTokens = NULL;
     papszTokens = CSLTokenizeString2( (const char*)m_poResult->pabyData, ",:",
                                       CSLT_HONOURSTRINGS | CSLT_PRESERVEESCAPES |
                                       CSLT_STRIPENDSPACES | CSLT_STRIPLEADSPACES );
     int nTokens = CSLCount( papszTokens );
-    CPLDebug("LCP_CLIENT", "papszTokens[0]: %s", papszTokens[0]);
-    CPLDebug("LCP_CLIENT", "papszTokens[1]: %s", papszTokens[1]);
-    CPLDebug("LCP_CLIENT", "papszTokens[2]: %s", papszTokens[2]);
-    CPLDebug("LCP_CLIENT", "papszTokens[3]: %s", papszTokens[3]);
-
-    m_JobId = std::string(papszTokens[1]);
-    CPLDebug("LCP_CLIENT", "m_JobId: %s", m_JobId.c_str());
-
     if( nTokens < 4)
     {
         CPLError(CE_Failure, CPLE_AppDefined, "Failed to generate valid URL for LCP download.");
@@ -202,6 +185,10 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
         return SURF_FETCH_E_TIMEOUT;
     }
 
+    m_JobId = papszTokens[1];
+    CSLDestroy(papszTokens);
+    CPLHTTPDestroyResult(m_poResult);
+
     /*-----------------------------------------------------------------------------
      *  Download the landfire model when it's ready
      *-----------------------------------------------------------------------------*/
@@ -209,19 +196,16 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
     int nSize = 0;
     bool downloadReady = false;
     bool downloadFailed = false;
-    CPLDebug("LCP_CLIENT", "m_JobId: %s", m_JobId.c_str());
     pszUrl = CPLStrdup(CPLSPrintf( LF_GET_STATUS_TEMPLATE, m_JobId.c_str() ));
-    CPLDebug("LCP_CLIENT", "Status url: %s", pszUrl);
     do
     {
-        m_poResult = CPLHTTPFetch( pszUrl, NULL );
+        m_poResult = fetchSensitiveUrl(pszUrl);
         CHECK_HTTP_RESULT("Failed to get job status.");
         papszTokens = CSLTokenizeString2( (const char*)m_poResult->pabyData, ",:",
                                           CSLT_HONOURSTRINGS | CSLT_PRESERVEESCAPES |
                                           CSLT_STRIPENDSPACES | CSLT_STRIPLEADSPACES );
         int nTokens = CSLCount( papszTokens );
 
-        CPLDebug("LCP_CLIENT", "papszTokens[3]: %s", papszTokens[3]);
 
         if(EQUAL( papszTokens[5], "Succeeded" )) {
           downloadReady = true;
@@ -230,7 +214,6 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
           downloadFailed = true;
         }
 
-        CPLDebug("LCP_CLIENT", "Attempting to fetch LCP, try %d of %d, jobStatus: %s", i, nMaxTries, papszTokens[3]);
 
         std::string strLCPTest = papszTokens[nTokens - 1];
         strLCPTest.pop_back(); // Removes the last character '}'
@@ -262,7 +245,7 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
      *  Download the landfire model
      *-----------------------------------------------------------------------------*/
     pszUrl = downloadUrl.c_str();
-    m_poResult = CPLHTTPFetch( pszUrl, NULL );
+    m_poResult = fetchSensitiveUrl(pszUrl);
     CHECK_HTTP_RESULT("Failed to get job status.");
 
     nSize = m_poResult->nDataLen;

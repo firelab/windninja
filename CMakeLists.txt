@@ -140,15 +140,11 @@ if(FIRELAB_PACKAGE)
     set(GS_ACCESS_KEY_ID "" CACHE STRING "Account ID Key for GCP")
     mark_as_advanced(GS_ACCESS_KEY_ID)
 
-    set(LF_PRIORITY_CODE "" CACHE STRING "Priority Code for LANDFIRE data")
-    mark_as_advanced(LF_PRIORITY_CODE)
-
     add_compile_definitions(
         NINJA_CLI_SRTM_API_KEY="${NINJA_CLI_SRTM_API_KEY}"
         NINJA_GUI_SRTM_API_KEY="${NINJA_GUI_SRTM_API_KEY}"
         GS_SECRET_ACCESS_KEY="${GS_SECRET_ACCESS_KEY}"
         GS_ACCESS_KEY_ID="${GS_ACCESS_KEY_ID}"
-        LF_PRIORITY_CODE="${LF_PRIORITY_CODE}"
     )
 endif()
 
@@ -218,6 +214,22 @@ endif(ENABLE_GMTED)
 
 option(WITH_LCP_CLIENT "Allow LCP downloading" ON)
 if(WITH_LCP_CLIENT)
+    # A legacy FIRELAB_PACKAGE build may leave LF_PRIORITY_CODE cached.
+    # Standard builds use only an explicitly configured installer file.
+    set(LF_PRIORITY_CODE_FILE "" CACHE FILEPATH "File containing the LANDFIRE installer priority code")
+    mark_as_advanced(LF_PRIORITY_CODE_FILE)
+    set(lf_code "")
+    if(LF_PRIORITY_CODE_FILE)
+        file(READ "${LF_PRIORITY_CODE_FILE}" lf_code)
+    elseif(FIRELAB_PACKAGE)
+        set(lf_code "${LF_PRIORITY_CODE}")
+    endif()
+    string(STRIP "${lf_code}" lf_code)
+    if(lf_code MATCHES "[\r\n]")
+        message(FATAL_ERROR "LANDFIRE priority code must be a single line")
+    endif()
+    string(REPLACE "\\" "\\\\" lf_code "${lf_code}")
+    configure_file(src/ninja/landfire_priority.h.in landfire_priority.h @ONLY ESCAPE_QUOTES)
     add_definitions(-DWITH_LCP_CLIENT)
 endif(WITH_LCP_CLIENT)
 
@@ -257,15 +269,16 @@ if(NINJAFOAM)
     add_compile_definitions(NINJAFOAM)
     if(WIN32 AND FIRELAB_PACKAGE)
         add_compile_definitions(FIRELAB_PACKAGE)
-        find_path(FOAM_MINGW_PATH OpenFOAM-2.2.x
-                  DOC "Path to x-compiled OpenFOAM directory")
-
-        if(NOT FOAM_MINGW_PATH)
-            message(FATAL_ERROR
-                "You must provide a path to a cross-compiled OpenFOAM directory for NINJAFOAM support and package building")
+    endif()
+    if(WIN32 AND (FIRELAB_PACKAGE OR FOAM_MINGW_PATH))
+        find_path(FOAM_MINGW_PATH NAMES platforms/linux64mingw-w64DPOpt/bin/simpleFoam.exe
+                  PATH_SUFFIXES OpenFOAM-2.2.x
+                  DOC "Root of the cross-compiled OpenFOAM installation")
+        if(NOT EXISTS "${FOAM_MINGW_PATH}/etc/controlDict" OR
+           NOT EXISTS "${FOAM_MINGW_PATH}/platforms/linux64mingw-w64DPOpt/bin/simpleFoam.exe")
+            message(FATAL_ERROR "Set FOAM_MINGW_PATH to the extracted OpenFOAM-2.2.x directory")
         endif()
-
-        string(REGEX REPLACE "\\\\" "/" FOAM_MINGW_PATH "${FOAM_MINGW_PATH}")
+        add_compile_definitions(WINDNINJA_BUNDLED_OPENFOAM)
     endif()
 endif()
 
@@ -295,24 +308,33 @@ option(OPENMP_SUPPORT "Build with OpenMP support" ON)
 
 if(OPENMP_SUPPORT)
     if(MSVC)
-        # Use the LLVM OpenMP runtime with MSVC
-        find_library(OpenMP_libomp_LIBRARY
-            NAMES libomp omp
-        )
-
-        if(OpenMP_libomp_LIBRARY)
-            add_library(OpenMP::OpenMP_CXX UNKNOWN IMPORTED)
-
-            set_target_properties(OpenMP::OpenMP_CXX PROPERTIES
-                IMPORTED_LOCATION "${OpenMP_libomp_LIBRARY}"
-                INTERFACE_COMPILE_OPTIONS "/openmp:llvm"
-            )
-
-            set(OPENMP_FOUND TRUE)
-            message(STATUS "Using LLVM OpenMP: ${OpenMP_libomp_LIBRARY}")
+        set(WINDNINJA_LIBOMP_ROOT "" CACHE PATH "Install prefix of upstream LLVM OpenMP")
+        if(WINDNINJA_LIBOMP_ROOT)
+            # Link the import library built with the DLL we ship. Never search
+            # Visual Studio's library directories for a packaged runtime.
+            set(omp_lib "${WINDNINJA_LIBOMP_ROOT}/lib/libomp.lib")
+            set(omp_dll "${WINDNINJA_LIBOMP_ROOT}/bin/libomp.dll")
+            if(NOT EXISTS "${omp_lib}" OR NOT EXISTS "${omp_dll}")
+                message(FATAL_ERROR "Incomplete upstream LLVM runtime in ${WINDNINJA_LIBOMP_ROOT}")
+            endif()
+            install(FILES "${omp_dll}" DESTINATION bin COMPONENT apps)
+            install(FILES "${WINDNINJA_LIBOMP_ROOT}/LICENSE.TXT"
+                    DESTINATION share/windninja/licenses/llvm-openmp COMPONENT apps)
         else()
-            message(FATAL_ERROR "LLVM OpenMP runtime (libomp) not found")
+            find_library(OpenMP_libomp_LIBRARY NAMES libomp omp)
+            set(omp_lib "${OpenMP_libomp_LIBRARY}")
+            if(NOT omp_lib)
+                message(FATAL_ERROR "LLVM OpenMP runtime (libomp) not found")
+            endif()
         endif()
+        add_library(OpenMP::OpenMP_CXX UNKNOWN IMPORTED)
+        set_target_properties(OpenMP::OpenMP_CXX PROPERTIES
+            IMPORTED_LOCATION "${omp_lib}"
+            INTERFACE_COMPILE_OPTIONS "/openmp:llvm"
+        )
+        set(OpenMP_CXX_FOUND TRUE)
+        set(OpenMP_FOUND TRUE)
+        message(STATUS "Using LLVM OpenMP: ${omp_lib}")
     else()
         find_package(OpenMP REQUIRED COMPONENTS CXX)
     endif()
@@ -615,12 +637,12 @@ if(WIN32)
         COMPONENT apps)
 
     # Installs openFOAM from the OpenFOAM-2.2.x directory
-    if(NINJAFOAM)
+    if(NINJAFOAM AND FOAM_MINGW_PATH)
         install(DIRECTORY "${FOAM_MINGW_PATH}/etc" DESTINATION bin)
         install(DIRECTORY "${FOAM_MINGW_PATH}/platforms" DESTINATION bin)
-    endif(NINJAFOAM)
-
-    install(PROGRAMS ${MSVC_REDIST_DIR}/x64/Microsoft.VC143.OpenMP/vcomp140.dll DESTINATION bin COMPONENT apps)
+        install(FILES "${FOAM_MINGW_PATH}/COPYING" "${FOAM_MINGW_PATH}/SOURCE.txt"
+                DESTINATION share/windninja/licenses/OpenFOAM OPTIONAL)
+    endif()
 endif(WIN32)
 
 set(ZIPFILES "")
@@ -642,6 +664,34 @@ set(CPACK_VERSION_MAJOR ${VER_MAJ})
 set(CPACK_VERSION_MINOR ${VER_MIN})
 set(CPACK_VERSION_PATCH ${VER_PATCH})
 set(CPACK_PACKAGE_VERSION ${WINDNINJA_VERSION})
+
+if(WIN32 AND NINJAFOAM AND FOAM_MINGW_PATH)
+    set(OPENFOAM_VC10_REDIST "" CACHE FILEPATH "Microsoft VC++ 2010 SP1 x64 redistributable")
+    if(OPENFOAM_VC10_REDIST)
+        file(SHA256 "${OPENFOAM_VC10_REDIST}" vc10_hash)
+        if(NOT vc10_hash STREQUAL "f3b7a76d84d23f91957aa18456a14b4e90609e4ce8194c5653384ed38dada6f3")
+            message(FATAL_ERROR "Unexpected VC++ 2010 SP1 x64 redistributable checksum")
+        endif()
+        # The 32-bit NSIS installer must check the native 64-bit system directory.
+        # Even serial OpenFOAM loads msmpi64.dll, which imports MSVCR100.dll.
+        install(PROGRAMS "${OPENFOAM_VC10_REDIST}" DESTINATION redist
+                RENAME vcredist_x64.exe COMPONENT apps)
+        set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
+            IfFileExists '$WINDIR\\\\Sysnative\\\\msvcr100.dll' vc10_done
+            DetailPrint 'Installing Microsoft Visual C++ 2010 SP1 x64 runtime'
+            ClearErrors
+            ExecWait '\\\"$INSTDIR\\\\redist\\\\vcredist_x64.exe\\\" /q /norestart' $0
+            IfErrors vc10_failed
+            StrCmp $0 0 vc10_done
+            StrCmp $0 3010 0 vc10_failed
+            SetRebootFlag true
+            Goto vc10_done
+          vc10_failed:
+            Abort 'Microsoft Visual C++ 2010 SP1 x64 runtime installation failed ($0)'
+          vc10_done:
+        ")
+    endif()
+endif()
 
 set(CPACK_NSIS_INSTALL_ROOT "C:")
 CMAKE_POLICY(PUSH)

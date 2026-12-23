@@ -1847,10 +1847,10 @@ void NinjaFoam::BlockMesh()
     VSILFILE *fout = VSIFOpenL(CPLFormFilename(pszFoamPath, "log.blockMesh", ""), "w");
 
     nRet = CPLSpawn(papszArgv, NULL, fout, TRUE);
-    if(nRet != 0)
-        throw std::runtime_error("Error during blockMesh().");
-
     VSIFCloseL(fout);
+    if(nRet != 0)
+        throw std::runtime_error("Error during blockMesh() (exit code " + std::to_string(nRet) +
+                                 "). See " + pszFoamPath + "/log.blockMesh");
 }
 
 void NinjaFoam::DecomposePar()

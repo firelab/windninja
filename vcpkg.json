@@ -21,6 +21,13 @@
       ]
     },
     {
+      "name": "tiff",
+      "default-features": false,
+      "features": [
+        "zstd"
+      ]
+    },
+    {
       "name": "shapelib"
     }
   ]

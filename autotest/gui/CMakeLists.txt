@@ -1,5 +1,7 @@
 find_package(Qt6 REQUIRED COMPONENTS Widgets Test WebEngineWidgets WebChannel)
-find_package(GDAL REQUIRED)
+if(NOT TARGET GDAL::GDAL)
+    find_package(GDAL REQUIRED)
+endif()
 set(gui_dir "${PROJECT_SOURCE_DIR}/src/gui")
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)

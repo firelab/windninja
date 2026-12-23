@@ -28,6 +28,7 @@
  *****************************************************************************/
  
 #include "gdal_util.h"
+#include "ninja_init.h"
 #include "omp_guard.h"
 
 #include <boost/test/unit_test.hpp>
@@ -55,6 +56,22 @@ BOOST_AUTO_TEST_CASE( boise )
     BOOST_CHECK( tz == "America/Boise" );
 }
 
+
+BOOST_AUTO_TEST_CASE( denver_archive_hours )
+{
+    using namespace boost::local_time;
+    using boost::posix_time::hours;
+    NinjaInitialize();
+    const auto zone = globalTimeZoneDB.time_zone_from_region("America/Denver");
+    BOOST_REQUIRE(zone);
+    for (const int month : {1, 5})
+    {
+        const boost::gregorian::date date(2025, month, 20);
+        const local_date_time local(date, hours(14), zone, local_date_time::EXCEPTION_ON_ERROR);
+        BOOST_CHECK_EQUAL(local.utc_time(), boost::posix_time::ptime(date, hours(month == 1 ? 21 : 20)));
+    }
+    NinjaFinalize();
+}
 
 BOOST_AUTO_TEST_SUITE_END()
 /******************************************************************************

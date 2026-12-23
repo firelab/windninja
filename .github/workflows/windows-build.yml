@@ -1,0 +1,374 @@
+name: Windows build
+
+on:
+  push:
+    branches: [master, windows-build-automation]
+    tags: ['[0-9]*', 'v[0-9]*']
+  pull_request:
+    branches: [master, gui-maplibre]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      LLVM_VERSION: 19.1.7
+      OPENFOAM_REV: 81b6ab3ea0d4b6a5c87c884da23a666bc7b638b0
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Read the vcpkg baseline
+        id: manifest
+        shell: pwsh
+        run: |
+          $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
+          "baseline=$($manifest.'builtin-baseline')" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@v6
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ steps.manifest.outputs.baseline }}
+          path: vcpkg
+
+      - name: Bootstrap vcpkg
+        id: vcpkg
+        shell: pwsh
+        run: |
+          "VCPKG_ROOT=$PWD\vcpkg" >> $env:GITHUB_ENV
+          $compiler = "${env:ProgramFiles}\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt"
+          "toolset=$((Get-Content $compiler -Raw).Trim())" >> $env:GITHUB_OUTPUT
+          $archives = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\vcpkg-archives" -Force
+          "VCPKG_DEFAULT_BINARY_CACHE=$($archives.FullName)" >> $env:GITHUB_ENV
+          .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      # Cache only vcpkg's ABI-checked packages, never the build or installer.
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg-archives
+          key: vcpkg-x64-windows-${{ steps.vcpkg.outputs.toolset }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-x64-windows-${{ steps.vcpkg.outputs.toolset }}-
+
+      - name: Cache upstream LLVM OpenMP
+        id: libomp
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/libomp
+          key: libomp-x64-windows-${{ steps.vcpkg.outputs.toolset }}-${{ env.LLVM_VERSION }}-v1
+
+      - uses: actions/checkout@v6
+        if: steps.libomp.outputs.cache-hit != 'true'
+        with:
+          repository: llvm/llvm-project
+          ref: llvmorg-${{ env.LLVM_VERSION }}
+          path: llvm-project
+          sparse-checkout: |
+            cmake
+            openmp
+            llvm/cmake
+
+      - name: Build upstream LLVM OpenMP
+        if: steps.libomp.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cmake -S llvm-project/openmp -B omp-build -G Ninja ^
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="%RUNNER_TEMP%\libomp" ^
+            -DOPENMP_MSVC_NAME_SCHEME=OFF -DOPENMP_ENABLE_LIBOMPTARGET=OFF ^
+            -DOPENMP_ENABLE_OMPT_TOOLS=OFF
+          if errorlevel 1 exit /b 1
+          cmake --build omp-build --target install --parallel 2
+          if errorlevel 1 exit /b 1
+          copy llvm-project\openmp\LICENSE.TXT "%RUNNER_TEMP%\libomp\LICENSE.TXT"
+
+      - name: Install Qt for MSVC
+        uses: jurplel/install-qt-action@v4
+        with:
+          cache: true
+          version: '6.2.4'
+          arch: win64_msvc2019_64
+          modules: 'qtwebengine qtpositioning qtserialport qtwebchannel'
+
+      - name: Fetch Firelab's Windows OpenFOAM distribution
+        shell: pwsh
+        run: |
+          $base = "https://raw.githubusercontent.com/firelab/OpenFOAM-2.2.x/$env:OPENFOAM_REV"
+          $zip = "$env:RUNNER_TEMP\OpenFOAM-2.2.x.zip"
+          Invoke-WebRequest "$base/OpenFOAM-2.2.x.zip" -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne 'b9c6e3d1446ce651e2581228226c70c54cd751d762c3523a5e1cedc99bd09f1f') {
+            throw 'Unexpected OpenFOAM archive checksum'
+          }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          $foam = "$env:RUNNER_TEMP\OpenFOAM-2.2.x"
+          Invoke-WebRequest "$base/COPYING" -OutFile "$foam\COPYING"
+          "https://github.com/firelab/OpenFOAM-2.2.x/tree/$env:OPENFOAM_REV" | Set-Content "$foam\SOURCE.txt"
+
+      - name: Fetch the x64 VC++ 2010 runtime required by OpenFOAM MPI
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\vcredist_x64.exe"
+          Invoke-WebRequest 'https://download.microsoft.com/download/1/6/5/165255e7-1014-4d0a-b094-b6a430a6bffc/vcredist_x64.exe' -OutFile $exe
+          $signature = Get-AuthenticodeSignature $exe
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') {
+            throw 'Invalid Microsoft redistributable signature'
+          }
+
+      - name: Configure LANDFIRE priority for the installer
+        shell: pwsh
+        env:
+          LF_PRIORITY_CODE: ${{ github.event_name != 'pull_request' && secrets.LF_PRIORITY_CODE || '' }}
+        run: |
+          $code = "$env:LF_PRIORITY_CODE".Trim()
+          if ($code) {
+            Write-Host 'LANDFIRE priority enabled'
+          } else {
+            Write-Warning 'LF_PRIORITY_CODE unavailable. Building with standard LANDFIRE service.'
+          }
+          Set-Content "$env:RUNNER_TEMP\landfire-code.txt" -Value $code -NoNewline -Encoding utf8NoBOM
+
+      - name: Build the x64 Release GUI and CLI
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cmake -S . -B build -G Ninja ^
+            -DCMAKE_BUILD_TYPE=Release ^
+            -DWINDNINJA_LIBOMP_ROOT="%RUNNER_TEMP%\libomp" ^
+            -DCMAKE_TOOLCHAIN_FILE="%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake" ^
+            -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALL_OPTIONS=--clean-after-build ^
+            -DCMAKE_PREFIX_PATH="%QT_ROOT_DIR%" ^
+            -DNINJA_GUI=ON -DNINJA_CLI=ON -DBUILD_FETCH_DEM=ON ^
+            -DLF_PRIORITY_CODE_FILE="%RUNNER_TEMP%\landfire-code.txt" ^
+            -DOPENFOAM_VC10_REDIST="%RUNNER_TEMP%\vcredist_x64.exe" ^
+            -DFOAM_MINGW_PATH="%RUNNER_TEMP%\OpenFOAM-2.2.x" ^
+            -DNINJAFOAM=ON -DFIRELAB_PACKAGE=OFF -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON
+          if errorlevel 1 exit /b 1
+          cmake --build build --parallel 2
+          if errorlevel 1 exit /b 1
+          if not exist build\src\gui\WindNinja.exe exit /b 1
+          if not exist build\src\gui\QtWebEngineProcess.exe exit /b 1
+          for %%F in (build\src\gui\WindNinja.exe build\src\cli\WindNinja_cli.exe) do (
+            dumpbin /dependents %%F > imports.txt
+            type imports.txt
+            findstr /i /c:"libomp.dll" imports.txt >nul || exit /b 1
+            findstr /i "libomp140 vcomp140" imports.txt >nul && exit /b 1
+          )
+          set "PATH=%RUNNER_TEMP%\libomp\bin;%PATH%"
+          set "WINDNINJA_DATA=%CD%\data"
+          build\src\cli\WindNinja_cli.exe --help
+
+      - name: Run Windows CI tests
+        shell: pwsh
+        run: |
+          $deps = "$PWD\build\vcpkg_installed\x64-windows"
+          $env:PATH = "$env:RUNNER_TEMP\libomp\bin;$deps\bin;$env:QT_ROOT_DIR\bin;$env:PATH"
+          $env:WINDNINJA_DATA = "$PWD\data"
+          $env:GDAL_DATA = "$deps\share\gdal"
+          $env:PROJ_DATA = "$deps\share\proj"
+          # Match the installed data layout used by NinjaInitialize on Windows.
+          foreach ($name in 'gdal', 'proj') {
+            New-Item -ItemType Directory -Path "data\$name-data" -Force
+            New-Item -ItemType Junction -Path "data\$name-data\data" -Target "$deps\share\$name" -Force
+          }
+          # CMake skips the JavaScript map suite if Node is missing or too old.
+          $tests = ctest --test-dir build -C Release -N
+          if ($LASTEXITCODE -or !($tests -match 'test_fgbz_reader')) { throw 'Missing JavaScript map tests' }
+          # Keep the live-service exclusions aligned with testing.yml.
+          $exclude = 'landfire|cfg_ucar_ndfd|cfg_ucar_gfs|rtma|cfg_ucar_nam|cfg_wx1_config|cfg_nomads_arw_ak|cfg_nomads_arw_conus|cfg_nomads_nam_ak|cfg_nomads_nam_conus|cfg_nomads_fv3_ak|nomads_fv3_conus|cfg_nomads_nam_na'
+          ctest --test-dir build -C Release --no-tests=error --output-on-failure --timeout 600 -E $exclude
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Verify LANDFIRE priority in the GUI and CLI
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\landfire-code.txt"
+          $code = [IO.File]::ReadAllText($file)
+          if ($code) {
+            foreach ($exe in 'build/src/gui/WindNinja.exe', 'build/src/cli/WindNinja_cli.exe') {
+              $image = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($exe))
+              if (!$image.Contains($code)) { throw "Missing LANDFIRE priority in $exe" }
+            }
+            'LANDFIRE service — priority code verified in GUI and CLI' >> $env:GITHUB_STEP_SUMMARY
+          } else {
+            'LANDFIRE service — standard (no priority code supplied)' >> $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Remove temporary LANDFIRE inputs
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item "$env:RUNNER_TEMP\landfire-code.txt", 'build/landfire_priority.h' -ErrorAction SilentlyContinue
+
+      - name: Package the Windows installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $name = "WindNinja-$version-win64"
+          cpack --config build/CPackConfig.cmake -G NSIS -C Release -B dist -D "CPACK_PACKAGE_FILE_NAME=$name"
+          if ($LASTEXITCODE) {
+            Get-ChildItem dist -Recurse -Filter '*.log' | ForEach-Object { Get-Content $_ -Tail 40 }
+            throw 'NSIS packaging failed'
+          }
+          $hash = (Get-FileHash "dist/$name.exe" -Algorithm SHA256).Hash
+          "$hash  $name.exe" | Set-Content "dist/$name.exe.sha256" -Encoding ascii
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: |
+            dist/*.exe
+            dist/*.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  verify-installer:
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+
+      - name: Install and check the packaged application
+        shell: pwsh
+        run: |
+          $installer = Get-Item WindNinja-*-win64.exe
+          $expected = (Get-Content "$($installer.FullName).sha256").Split(' ')[0]
+          if ((Get-FileHash $installer.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
+          $root = "$env:RUNNER_TEMP\WindNinja"
+          $setup = Start-Process $installer.FullName -ArgumentList "/S /D=$root" -Wait -PassThru
+          if ($setup.ExitCode) { throw "Installer exited with $($setup.ExitCode)" }
+          foreach ($file in 'bin\WindNinja.exe', 'bin\QtWebEngineProcess.exe',
+                   'bin\platforms\qwindows.dll', 'bin\resources\icudtl.dat',
+                   'bin\etc\controlDict', 'share\windninja\licenses\OpenFOAM\COPYING',
+                   'bin\platforms\linux64mingw-w64DPOpt\bin\simpleFoam.exe',
+                   'bin\platforms\linux64mingw-w64DPOpt\lib\libWindNinja.dll',
+                   'bin\libomp.dll', 'share\windninja\licenses\llvm-openmp\LICENSE.TXT', 'share\windninja\date_time_zonespec.csv',
+                   'share\windninja\proj-data\data\proj.db') {
+            if (!(Test-Path "$root\$file")) { throw "Missing installed file: $file" }
+          }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & "$root\bin\WindNinja_cli.exe" --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Verify installed curl uses the Windows certificate store
+        shell: pwsh
+        run: |
+          $bin = "$env:RUNNER_TEMP\WindNinja\bin"
+          $env:PATH = "$bin;$env:SystemRoot\System32;$env:SystemRoot"
+          $curl = Get-ChildItem "$bin\*curl*.dll"
+          if ($curl.Count -ne 1) { throw "Expected one installed curl DLL" }
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class InstalledCurl {
+              [DllImport(@"$($curl.FullName)", CallingConvention = CallingConvention.Cdecl)]
+              public static extern IntPtr curl_version();
+          }
+          "@
+          $version = [Runtime.InteropServices.Marshal]::PtrToStringAnsi([InstalledCurl]::curl_version())
+          Write-Host $version
+          if ($version -notmatch 'Schannel') { throw 'Expected Schannel for Windows TLS trust' }
+
+      - name: Compare installed solver output with one and two threads
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP\WindNinja"
+          $examples = "$root\etc\windninja\example-files"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($threads in 1, 2) {
+            $out = New-Item -ItemType Directory "$env:RUNNER_TEMP\wind-$threads"
+            $cfg = "$out\run.cfg"
+            Get-Content "$examples\cli_domainAverage.cfg" |
+              Where-Object { $_ -notmatch '^write_(goog|shapefile|farsite)' } |
+              ForEach-Object {
+                $_ -replace '^num_threads .*', "num_threads = $threads" -replace '^elevation_file .*', "elevation_file = $examples\missoula_valley.tif"
+              } | Set-Content $cfg
+            Add-Content $cfg "output_path = $out"
+            & "$root\bin\WindNinja_cli.exe" $cfg
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          foreach ($field in 'vel', 'ang') {
+            $one = Get-FileHash "$env:RUNNER_TEMP\wind-1\*_$field.asc"
+            $two = Get-FileHash "$env:RUNNER_TEMP\wind-2\*_$field.asc"
+            if (!$one -or $one.Hash -ne $two.Hash) { throw "Different or missing $field grids" }
+          }
+
+      - name: Launch installed GUI without developer tools on PATH
+        shell: pwsh
+        run: |
+          $bin = "$env:RUNNER_TEMP\WindNinja\bin"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $gui = Start-Process "$bin\WindNinja.exe" -WorkingDirectory $bin -PassThru
+          try {
+            # Allow the splash screen to close before checking the main window.
+            if ($gui.WaitForExit(10000)) { throw "GUI exited with $($gui.ExitCode)" }
+            $gui.Refresh()
+            if ($gui.MainWindowHandle -eq [IntPtr]::Zero -or !$gui.Responding) {
+              throw 'No responsive WindNinja window'
+            }
+            $modules = $gui.Modules.FileName
+            if ($modules -notcontains "$bin\libomp.dll" -or ($modules -match '\\(libomp140.*|vcomp140)\.dll$')) {
+              throw 'GUI did not load the packaged LLVM OpenMP runtime exclusively'
+            }
+          } finally {
+            if (!$gui.HasExited) { $gui.Kill() }
+          }
+
+      - name: Run installed OpenFOAM solver in serial and parallel
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $root = "$env:RUNNER_TEMP\WindNinja"
+          $examples = "$root\etc\windninja\example-files"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $platform = "$root\bin\platforms\linux64mingw-w64DPOpt"
+          Write-Host "VC++ 2010 runtime present: $(Test-Path "$env:SystemRoot\System32\msvcr100.dll")"
+          # Exercise the native loader separately so a missing transitive DLL
+          # reports its Windows status code instead of a generic solver error.
+          $systemPath = $env:PATH
+          $env:PATH = "$platform\bin;$platform\lib;$systemPath"
+          $env:WM_PROJECT_DIR = "$root\bin"
+          & "$platform\bin\blockMesh.exe" -help
+          if ($LASTEXITCODE) { throw "blockMesh startup failed: $LASTEXITCODE" }
+          $env:PATH = $systemPath
+          Remove-Item Env:WM_PROJECT_DIR
+          foreach ($threads in 1, 2) {
+            $out = New-Item -ItemType Directory "$env:RUNNER_TEMP\foam-$threads"
+            $cfg = "$out\run.cfg"
+            # Short installation smoke test, not a convergence benchmark.
+            Get-Content "$examples\cli_momentumSolver_diurnal.cfg" |
+              ForEach-Object {
+                $_ -replace '^num_threads .*', "num_threads = $threads" `
+                   -replace '^elevation_file .*', "elevation_file = $examples\missoula_valley.tif" `
+                   -replace '^number_of_iterations .*', 'number_of_iterations = 50' `
+                   -replace '^write_goog_output .*', 'write_goog_output = false' `
+                   -replace '^write_ascii_output .*', 'write_ascii_output = true'
+              } | Set-Content $cfg
+            Add-Content $cfg "output_path = $out"
+            $started = Get-Date
+            & "$root\bin\WindNinja_cli.exe" $cfg | Tee-Object -FilePath "$out\run.log"
+            if ($LASTEXITCODE) {
+              $status = '0x{0:X8}' -f $LASTEXITCODE
+              Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=$started} -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match 'WindNinja_cli' } |
+                Select-Object -ExpandProperty Message
+              Get-ChildItem $examples -Recurse -Filter 'log.*' | ForEach-Object {
+                Write-Host $_.FullName
+                Get-Content $_ -Tail 25
+              }
+              throw "OpenFOAM failed with $threads process(es), CLI exit code $status"
+            }
+            if (!(Select-String -Quiet -Path "$out\run.log" -Pattern 'Sampling at requested output height')) {
+              throw 'OpenFOAM did not reach output sampling'
+            }
+            foreach ($field in 'vel', 'ang') {
+              $grid = Get-Item "$out\*_$field.asc"
+              if (!$grid -or !$grid.Length) { throw "Missing OpenFOAM $field grid" }
+            }
+          }

@@ -57,8 +57,6 @@
                             "&Area_of_Interest=%lf%%20%lf%%20%lf%%20%lf" \
                             "%s"
 
-#define LF_PRIORITY_TEMPLATE "&Priority_Code=%s"
-
 #define LF_GET_STATUS_TEMPLATE "https://lfps.usgs.gov/api/job/status?" \
                                "JobId=%s"
                                

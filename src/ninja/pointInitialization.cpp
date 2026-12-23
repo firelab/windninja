@@ -30,6 +30,7 @@
 
 #include "station_observations.h"
 #include "pointInitialization.h"
+#include "sensitive_http.h"
 
 std::string pointInitialization::dtoken = "33e3c8ee12dc499c86de1f2076a9e9d4"; //This is the base token for fetching
 const std::string pointInitialization::backup_token = "33e3c8ee12dc499c86de1f2076a9e9d4"; //the same token repeated just in case
@@ -2630,7 +2631,6 @@ void pointInitialization::setCustomAPIKey(string api_token)
     }
     else
     {
-        CPLDebug("STATION_FETCH","USING API KEY: %s",api_token.c_str());
         if(api_token==backup_token) //means that it is the same as the one that is hard coded in for some reason....
         {
             CPLDebug("STATION_FETCH","PROVIDED TOKEN IS THE SAME AS HARD CODED, IGNORING...");
@@ -2733,7 +2733,6 @@ bool pointInitialization::fetchStationFromBbox(std::string demFile,
     {
         URL=BuildUnifiedLTBbox(bounds[2],bounds[3],bounds[0],bounds[1]);
     }
-    CPLDebug("STATION_FETCH", "WxData URL: %s", URL.c_str());
 
     bool fetchGood = fetchStationData(URL, timeZone, latest);
 
@@ -2759,7 +2758,6 @@ bool pointInitialization::fetchStationByName(std::string stationList,
     if (latest==true)
     {
         URL=BuildMultiLatest(stationList);
-        CPLDebug("STATION_FETCH", "WxData URL: %s", URL.c_str());
     }
     if (latest==false)
     {
@@ -2768,7 +2766,6 @@ bool pointInitialization::fetchStationByName(std::string stationList,
         URL=BuildMultiUrl(stationList,timeUTC[0],timeUTC[1],timeUTC[2],
                 timeUTC[3],timeUTC[4],timeUTC[5],
                 timeUTC[6],timeUTC[7]);
-        CPLDebug("STATION_FETCH", "WxData URL: %s", URL.c_str());
     }
 
     bool fetchGood = fetchStationData(URL, timeZone, latest);
@@ -2889,8 +2886,7 @@ double pointInitialization::getStationHeight(std::string name)
  */
 bool pointInitialization::fetchStationData(string URL, string timeZone, bool latest)
 {
-    CPLDebug("STATION_FETCH", "Request URL: %s", URL.c_str());
-    CPLHTTPResult* poResult = CPLHTTPFetch(URL.c_str(), nullptr);
+    CPLHTTPResult* poResult = fetchSensitiveUrl(URL.c_str());
     if(!poResult || !poResult->pabyData)
     {
         CPLDebug("STATION_FETCH", "Failed to fetch station data.");

@@ -27,6 +27,7 @@
  *****************************************************************************/
 
 #include "ninja_init.h"
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <iostream>
@@ -261,15 +262,6 @@ int NinjaInitialize(const char* typeofrun)
     CPLPushErrorHandler(CPLQuietErrorHandler);
     int rc = 0; 
 
-    /*
-    ** Setting the CURL_CA_BUNDLE variable through GDAL doesn't seem to work,
-    ** but could be investigated in the future.  CURL_CA_BUNDLE can only be set in GDAL
-    ** >2.1.2. Test with CPL_CURL_VERBOSE.  For #231.
-    **
-    ** For now, just skip the SSL verification with GDAL_HTTP_UNSAFESSL.
-    */
-    CPLSetConfigOption( "GDAL_HTTP_UNSAFESSL", "YES");
-    
 #ifdef WIN32
     CPLDebug( "WINDNINJA", "Setting GDAL_DATA..." );
     std::string osGdalData;
@@ -293,46 +285,30 @@ int NinjaInitialize(const char* typeofrun)
     //CPLSetConfigOption("GDAL_DRIVER_PATH", pszPlugins);
 
     CPLSetConfigOption("NINJA_CLI_SRTM_API_KEY", NINJA_CLI_SRTM_API_KEY);
-    CPLDebug("WINDNINJA", "Setting NINJA_CLI_SRTM_API_KEY=%s", NINJA_CLI_SRTM_API_KEY);
 
     CPLSetConfigOption("NINJA_GUI_SRTM_API_KEY", NINJA_GUI_SRTM_API_KEY);
-    CPLDebug("WINDNINJA", "Setting NINJA_GUI_SRTM_API_KEY=%s", NINJA_GUI_SRTM_API_KEY);
 
     CPLSetConfigOption("GS_SECRET_ACCESS_KEY", GS_SECRET_ACCESS_KEY);
-    CPLDebug("WINDNINJA", "Setting GS_SECRET_ACCESS_KEY=%s", GS_SECRET_ACCESS_KEY);
 
     CPLSetConfigOption("GS_ACCESS_KEY_ID", GS_ACCESS_KEY_ID);
-    CPLDebug("WINDNINJA", "Setting GS_ACCESS_KEY_ID=%s", GS_ACCESS_KEY_ID);
-
-    CPLSetConfigOption("LF_PRIORITY_CODE", LF_PRIORITY_CODE);
-    CPLDebug("WINDNINJA", "Setting LF_PRIORITY_CODE=%s", LF_PRIORITY_CODE);
 
 #endif /* defined(FIRELAB_PACKAGE) */
 
-#if defined(NINJAFOAM) && defined(FIRELAB_PACKAGE)
-    char *pszExecPath;
-    const char *pszFoamLibPath = "platforms/linux64mingw-w64DPOpt/lib";
-    const char *pszFoamBinPath = "platforms/linux64mingw-w64DPOpt/bin";
-    const char *pszTmp;
-
-    pszExecPath = (char*)CPLMalloc( 8192 );
-    rc = CPLGetExecPath( pszExecPath, 8192 );
-    /*
-    ** Set the WM_PROJECT_DIR.  This should point to the installation, with etc
-    ** and platforms folders
-    */
-    rc = _putenv( CPLSPrintf("WM_PROJECT_DIR=%s", CPLGetPath( pszExecPath ) ) );
-
-    /*
-    ** Set the PATH variable to point to the lib and bin folders in the open
-    ** foam installation.
-    */
-    pszTmp = CPLSPrintf( "PATH=%s;%s;%PATH%",
-                         CPLFormFilename( CPLGetPath( pszExecPath ), pszFoamBinPath, NULL ),
-                         CPLFormFilename( CPLGetPath( pszExecPath ), pszFoamLibPath, NULL ) );
-    rc = _putenv( pszTmp );
-    CPLFree( (void*)pszExecPath );
-#endif /* defined(NINJAFOAM) && defined(FIRELAB_PACKAGE)*/
+#ifdef WINDNINJA_BUNDLED_OPENFOAM
+    // OpenFOAM expects etc and platforms under WM_PROJECT_DIR. Prepend
+    // the bundled tools to the process path, preserving the caller's PATH.
+    char execPath[8192];
+    if (CPLGetExecPath(execPath, sizeof(execPath)))
+    {
+        const std::string root = CPLGetPath(execPath);
+        const std::string platform = root + "\\platforms\\linux64mingw-w64DPOpt";
+        std::string path = platform + "\\bin;" + platform + "\\lib";
+        if (const char* previous = std::getenv("PATH"))
+            path += std::string(";") + previous;
+        _putenv_s("WM_PROJECT_DIR", root.c_str());
+        _putenv_s("PATH", path.c_str());
+    }
+#endif
 
 #endif /* defined(WIN32) */
 
@@ -352,12 +328,13 @@ int NinjaInitialize(const char* typeofrun)
         }
     }
 
-    init_default_timezones(globalTimeZoneDB);
-
+    // Boost keeps the first entry for a region. Prefer the installed UTC offsets
+    // and daylight saving rules, then fill missing regions from the fallback.
     std::string localTzSpec = FindDataPath("date_time_zonespec.csv");
     if (localTzSpec.length() > 0) {
         globalTimeZoneDB.load_from_file( localTzSpec.c_str());
     }
+    init_default_timezones(globalTimeZoneDB);
 
     CPLPopErrorHandler();
 

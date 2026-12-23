@@ -31,6 +31,7 @@
 #include <string>
 
 #include "landfireclient.h"
+#include "landfire_priority.h"
 
 #include <boost/test/unit_test.hpp>
 
@@ -86,6 +87,14 @@ static int CheckPrj( const char *pszLcpFile )
 }
 
 BOOST_FIXTURE_TEST_SUITE( landfireclient, LandfireTestData )
+
+BOOST_AUTO_TEST_CASE( priority_query )
+{
+    BOOST_CHECK(landfirePriorityQuery(nullptr, "").empty());
+    BOOST_CHECK(landfirePriorityQuery("", "default").empty());
+    BOOST_CHECK_EQUAL(landfirePriorityQuery(nullptr, "default"), "&Priority_Code=default");
+    BOOST_CHECK_EQUAL(landfirePriorityQuery("a+b &c", "default"), "&Priority_Code=a%2Bb%20%26c");
+}
 
 BOOST_AUTO_TEST_CASE( mackay )
 {
