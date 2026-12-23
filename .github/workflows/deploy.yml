@@ -3,13 +3,18 @@ name: Deploy API to Ninjastorm
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency: deploy-ninjastorm
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v6
 
       - name: Install Doxygen
         run: sudo apt-get update && sudo apt-get install -y doxygen
@@ -17,14 +22,28 @@ jobs:
       - name: Generate Doxygen Documentation
         run: doxygen Doxyfile
 
-      - name: Set up SSH
-        uses: webfactory/ssh-agent@v0.7.0
-        with:
-          ssh-private-key: ${{ secrets.DEPLOY_NINJASTORM_KEY }}
-
-      - name: Copy documentation to server
+      - name: Verify documentation and configure SSH host trust
+        env:
+          KNOWN_HOSTS: ${{ vars.NINJASTORM_KNOWN_HOSTS }}
         run: |
-              scp -o StrictHostKeyChecking=no -r ./doc/html/* octobot@ninjastorm.firelab.org:/tmp/
-              ssh octobot@ninjastorm.firelab.org "sudo rm -rf /var/www/html/windninjaapi/*"   
-              ssh octobot@ninjastorm.firelab.org "sudo mv /tmp/* /var/www/html/windninjaapi/"
+          test -s doc/html/index.html
+          mkdir -p -m 700 ~/.ssh
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh-keygen -F ninjastorm.firelab.org > /dev/null
 
+      - name: Publish documentation
+        shell: bash
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_NINJASTORM_KEY }}
+        run: |
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k >/dev/null' EXIT
+          ssh-add - <<< "$DEPLOY_KEY"
+          tar -C doc/html -cf - . | ssh -o StrictHostKeyChecking=yes octobot@ninjastorm.firelab.org '
+            set -eu
+            stage=$(mktemp -d)
+            trap "rm -rf -- $stage" EXIT
+            tar -xf - -C "$stage"
+            test -s "$stage/index.html"
+            sudo -n rsync -rt --delay-updates --delete-delay "$stage/" /var/www/html/windninjaapi/
+          '

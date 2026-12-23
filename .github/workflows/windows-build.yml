@@ -2,23 +2,32 @@ name: Windows build
 
 on:
   push:
-    branches: [master, windows-build-automation]
+    branches: [master]
     tags: ['[0-9]*', 'v[0-9]*']
   pull_request:
-    branches: [master, gui-maplibre]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
+    name: Windows build and test
+    timeout-minutes: 240
     runs-on: windows-2022
     env:
       LLVM_VERSION: 19.1.7
       OPENFOAM_REV: 81b6ab3ea0d4b6a5c87c884da23a666bc7b638b0
     steps:
       - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
 
       - name: Read the vcpkg baseline
         id: manifest
@@ -46,7 +55,8 @@ jobs:
 
       # Cache only vcpkg's ABI-checked packages, never the build or installer.
       - name: Cache vcpkg binaries
-        uses: actions/cache@v5
+        id: packages
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/vcpkg-archives
           key: vcpkg-x64-windows-${{ steps.vcpkg.outputs.toolset }}-${{ hashFiles('vcpkg.json') }}
@@ -131,7 +141,7 @@ jobs:
           }
           Set-Content "$env:RUNNER_TEMP\landfire-code.txt" -Value $code -NoNewline -Encoding utf8NoBOM
 
-      - name: Build the x64 Release GUI and CLI
+      - name: Configure the x64 Release GUI and CLI
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
@@ -147,6 +157,19 @@ jobs:
             -DOPENFOAM_VC10_REDIST="%RUNNER_TEMP%\vcredist_x64.exe" ^
             -DFOAM_MINGW_PATH="%RUNNER_TEMP%\OpenFOAM-2.2.x" ^
             -DNINJAFOAM=ON -DFIRELAB_PACKAGE=OFF -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON
+          if errorlevel 1 exit /b 1
+
+      - name: Save vcpkg packages before compiling WindNinja
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg-archives
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+
+      - name: Compile and check runtime dependencies
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
           if errorlevel 1 exit /b 1
           cmake --build build --parallel 2
           if errorlevel 1 exit /b 1
@@ -227,6 +250,7 @@ jobs:
           compression-level: 0
 
   verify-installer:
+    timeout-minutes: 30
     needs: build
     runs-on: windows-2022
     steps:
