@@ -1,12 +1,37 @@
 # Windows installer builds
 
-The [Windows build workflow](../.github/workflows/windows-build.yml) runs on
-pushes to `master` and `windows-build-automation`, version tags such as `4.0.0`
-or `v4.0.0`, and pull requests targeting `master` or `gui-maplibre`. You can
-also start it manually. It builds and tests the x64 Release GUI and CLI
-with the mass and OpenFOAM momentum solvers, packages them with NSIS, and verifies the installation on
-a separate runner. Download the `windows-installer` artifact from a successful
-run for the installer and its SHA-256 checksum.
+The [Windows build](../.github/workflows/windows-build.yml) runs on pull
+requests, pushes to master, and manual dispatch. It builds with
+`FIRELAB_PACKAGE=OFF` and no embedded keys. Download `windows-installer`
+for the NSIS installer and SHA-256 checksum. Set `CUSTOM_SRTM_API_KEY` at
+runtime to download SRTM data with this build.
+
+The [Firelab Windows installer](../.github/workflows/windows-firelab.yml)
+runs on version tags such as `4.0.0` or `v4.0.0`, or manually on master or
+an approved tag. It produces `windows-firelab-installer`. Both workflows
+[build and test](../.github/workflows/windows-common.yml) the x64 Release
+GUI and CLI and verify the installation on a separate Windows runner.
+
+## Configure official releases
+
+Before running the official build, create the GitHub Actions environment
+`firelab-release`. Require reviewer approval and restrict deployments to
+master and protected version tags. Review the selected commit before
+approval. Move any repository-level installer secrets into this environment.
+
+- `NINJA_GUI_SRTM_API_KEY` and `NINJA_CLI_SRTM_API_KEY` supply SRTM downloads.
+- `LF_PRIORITY_CODE` enables priority LANDFIRE requests.
+- `GS_ACCESS_KEY_ID` and `GS_SECRET_ACCESS_KEY` authenticate Google Cloud Storage requests.
+
+**Anyone who downloads the artifact can recover all five values.** Only
+approve credentials authorized for public distribution. Keep private cloud
+credentials out of this workflow. Environment approval controls the build,
+not access to the resulting artifact.
+
+The official build requires all five single-line values and verifies them
+in both executables before packaging. For a local build, set
+`FIRELAB_PACKAGE=ON` and point `FIRELAB_KEY_DIR` to a private directory with
+one file per setting named exactly as above. Keep the build directory private.
 
 ## Checking dependency reuse
 
@@ -44,15 +69,6 @@ as `OPENFOAM_VC10_REDIST`. NSIS installs it if the native runtime is absent.
 Local packagers who omit that option must provide this prerequisite separately.
 
 ## LANDFIRE priority
-
-Pull requests build with standard priority. Other Windows workflow runs use the GitHub Actions secret `LF_PRIORITY_CODE` as
-the default for LANDFIRE requests from the GUI and CLI. The workflow checks
-that both binaries contain the configured value. If the secret is absent or
-blank, the build warns and produces a standard-priority installer.
-
-Only use a code approved for distribution to installer recipients. The
-default is recoverable from the binaries. It can also appear in HTTP
-traces. Keep build directories and network traces private.
 
 Local builds can set `LF_PRIORITY_CODE_FILE` to a file containing the
 single-line code without enabling `FIRELAB_PACKAGE`. Reconfigure after
