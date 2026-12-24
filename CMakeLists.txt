@@ -123,29 +123,25 @@ else()
     find_package(GDAL REQUIRED)
 endif(MSVC)
 
-# Environment Variables for NSIS installer
-option(FIRELAB_PACKAGE "CMake options for installer environment variables" OFF)
-mark_as_advanced(FIRELAB_PACKAGE)
+option(FIRELAB_PACKAGE "Embed Firelab installer credentials" OFF)
+set(FIRELAB_KEY_DIR "" CACHE PATH "Directory of Firelab installer keys, one file per setting")
+mark_as_advanced(FIRELAB_PACKAGE FIRELAB_KEY_DIR)
 
 if(FIRELAB_PACKAGE)
-    set(NINJA_CLI_SRTM_API_KEY "" CACHE STRING "API key for downloading SRTM data, CLI")
-    mark_as_advanced(NINJA_CLI_SRTM_API_KEY)
-
-    set(NINJA_GUI_SRTM_API_KEY "" CACHE STRING "API key for downloading SRTM data, GUI")
-    mark_as_advanced(NINJA_GUI_SRTM_API_KEY)
-
-    set(GS_SECRET_ACCESS_KEY "" CACHE STRING "Access Key for GCP")
-    mark_as_advanced(GS_SECRET_ACCESS_KEY)
-
-    set(GS_ACCESS_KEY_ID "" CACHE STRING "Account ID Key for GCP")
-    mark_as_advanced(GS_ACCESS_KEY_ID)
-
-    add_compile_definitions(
-        NINJA_CLI_SRTM_API_KEY="${NINJA_CLI_SRTM_API_KEY}"
-        NINJA_GUI_SRTM_API_KEY="${NINJA_GUI_SRTM_API_KEY}"
-        GS_SECRET_ACCESS_KEY="${GS_SECRET_ACCESS_KEY}"
-        GS_ACCESS_KEY_ID="${GS_ACCESS_KEY_ID}"
-    )
+    foreach(key IN ITEMS NINJA_CLI_SRTM_API_KEY NINJA_GUI_SRTM_API_KEY GS_SECRET_ACCESS_KEY GS_ACCESS_KEY_ID)
+        if(FIRELAB_KEY_DIR)
+            file(READ "${FIRELAB_KEY_DIR}/${key}" ${key})
+        else()
+            set(${key} "" CACHE STRING "Firelab installer ${key}")
+            mark_as_advanced(${key})
+        endif()
+        string(STRIP "${${key}}" ${key})
+        if("${${key}}" MATCHES "[\r\n]" OR (FIRELAB_KEY_DIR AND "${${key}}" STREQUAL ""))
+            message(FATAL_ERROR "Invalid Firelab installer setting: ${key}")
+        endif()
+        string(REPLACE "\\" "\\\\" ${key} "${${key}}")
+    endforeach()
+    configure_file(src/ninja/firelab_keys.h.in firelab_keys.h @ONLY ESCAPE_QUOTES)
 endif()
 
 # Ninja executables
@@ -219,12 +215,17 @@ if(WITH_LCP_CLIENT)
     set(LF_PRIORITY_CODE_FILE "" CACHE FILEPATH "File containing the LANDFIRE installer priority code")
     mark_as_advanced(LF_PRIORITY_CODE_FILE)
     set(lf_code "")
-    if(LF_PRIORITY_CODE_FILE)
+    if(FIRELAB_PACKAGE AND FIRELAB_KEY_DIR)
+        file(READ "${FIRELAB_KEY_DIR}/LF_PRIORITY_CODE" lf_code)
+    elseif(LF_PRIORITY_CODE_FILE)
         file(READ "${LF_PRIORITY_CODE_FILE}" lf_code)
     elseif(FIRELAB_PACKAGE)
         set(lf_code "${LF_PRIORITY_CODE}")
     endif()
     string(STRIP "${lf_code}" lf_code)
+    if(FIRELAB_PACKAGE AND FIRELAB_KEY_DIR AND lf_code STREQUAL "")
+        message(FATAL_ERROR "Missing Firelab installer setting: LF_PRIORITY_CODE")
+    endif()
     if(lf_code MATCHES "[\r\n]")
         message(FATAL_ERROR "LANDFIRE priority code must be a single line")
     endif()

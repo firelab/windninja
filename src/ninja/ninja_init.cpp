@@ -27,6 +27,9 @@
  *****************************************************************************/
 
 #include "ninja_init.h"
+#ifdef FIRELAB_PACKAGE
+#include "firelab_keys.h"
+#endif
 #include <cstdlib>
 #include <cstring>
 #include <string>

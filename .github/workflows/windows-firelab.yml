@@ -1,0 +1,16 @@
+name: Firelab Windows installer
+
+on:
+  push:
+    tags: ['[0-9]*', 'v[0-9]*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/master' || github.ref_type == 'tag'
+    uses: ./.github/workflows/windows-common.yml
+    with:
+      firelab: true
