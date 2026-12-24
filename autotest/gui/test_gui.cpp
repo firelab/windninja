@@ -185,6 +185,24 @@ private slots:
     QVERIFY(images.first().first().toMap().isEmpty());
   }
 
+  void navigationIconScaling()
+  {
+      auto *solver = ui.treeWidget->topLevelItem(0);
+      for(bool ready : {true, false})
+      {
+          ui.massSolverCheckBox->setChecked(ready);
+          state.updateSolverMethodologyState();
+          const auto icon = solver->icon(0);
+          const QSize size(16, 16);
+          for(qreal scale : {1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0})
+          {
+              const auto pixels = icon.pixmap(size, scale);
+              QCOMPARE(pixels.size(), size * scale);
+              QCOMPARE(pixels.devicePixelRatio(), scale);
+          }
+      }
+  }
+
   void momentumBeforePointInitialization()
   {
       PointInitializationInput point(&ui, &bridge);
