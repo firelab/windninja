@@ -72,6 +72,49 @@ QString panelStyle(bool dark)
             color: %5;
             border-left-color: %2;
         }
+        QPushButton {
+            min-height: 1.5em;
+            padding: 3px 9px;
+            border: 1px solid %1;
+            border-radius: 5px;
+            background: %6;
+            color: palette(button-text);
+        }
+        QPushButton:enabled:hover { background: %3; border-color: %2; }
+        QPushButton:enabled:pressed, QPushButton:checked { background: %4; color: %5; }
+        QPushButton:disabled { background: palette(window); color: %7; }
+        QPushButton#numberOfProcessorsSolveButton:enabled {
+            background: #126678;
+            border-color: %2;
+            color: white;
+            font-weight: bold;
+        }
+        QPushButton#numberOfProcessorsSolveButton:enabled:hover { background: #14778a; }
+        QPushButton#numberOfProcessorsSolveButton:enabled:pressed { background: #0c5260; }
+        QPushButton#weatherModelDownloadButton:enabled, QPushButton#surfaceInputDownloadButton:enabled,
+        QPushButton#elevationInputFileDownloadButton:enabled { border-color: %2; }
+        QPushButton:focus, QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {
+            outline: 2px solid %2;
+            outline-offset: 1px;
+        }
+        QComboBox, QGroupBox > QAbstractSpinBox, QSpinBox#numberOfProcessorsSpinBox, QGroupBox > QLineEdit {
+            min-height: 1.8em;
+        }
+        QGroupBox > QLineEdit {
+            background: palette(base);
+            border: 1px solid %1;
+            border-radius: 4px;
+            padding: 1px 5px;
+        }
+        QLabel#pointSolverWarning, QLabel#stabilitySolverWarning {
+            background: %8;
+            color: %9;
+            border-left: 5px solid #df941b;
+            padding: 10px;
+            margin: 5px 5px 0;
+        }
+        QLabel#stabilitySolverWarning { margin: 0 0 8px; }
+        QCheckBox { spacing: 6px; }
         QGroupBox {
             border: 1px solid %1;
             border-radius: 5px;
@@ -90,7 +133,9 @@ QString panelStyle(bool dark)
     )")
         .arg(dark ? "#688391" : "#91a6af", dark ? "#91dce6" : "#126678",
              dark ? "#344651" : "#e7f4f6", dark ? "#196a7c" : "#cde9ee",
-             dark ? "#ffffff" : "#123a47");
+             dark ? "#ffffff" : "#123a47", dark ? "#293b46" : "#f8fbfc",
+             dark ? "#90a3af" : "#69747b", dark ? "#483414" : "#fff1cd",
+             dark ? "#ffe3a3" : "#593600");
 }
 
 // The console stores explicit foreground colors. Highlight the existing text
@@ -117,6 +162,11 @@ public:
 void setupAppearance(Ui::MainWindow *ui, MapBridge *bridge)
 {
     auto *window = ui->centralwidget->window();
+    auto heading = ui->treeWidget->font();
+    heading.setBold(true);
+    for(int i = 0; i < ui->treeWidget->topLevelItemCount(); ++i)
+        ui->treeWidget->topLevelItem(i)->setFont(0, heading);
+
     auto *action = ui->optionsMenu->addAction(QApplication::translate("MenuBar", "&Dark mode"));
     action->setCheckable(true);
     auto *console = new DarkConsole(window);

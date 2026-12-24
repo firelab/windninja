@@ -58,6 +58,7 @@ private:
     Ui::MainWindow *ui;
     MapBridge *bridge;
     int revision = 0;
+    bool allowInitialActivation = true;
     bool ready = false;
     bool failed = false;
     QDateTime start, end;

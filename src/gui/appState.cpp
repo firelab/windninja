@@ -28,6 +28,62 @@
  *****************************************************************************/
 
 #include "appState.h"
+#include <QPainter>
+
+namespace
+{
+enum class NavigationStatus
+{
+    Ready,
+    Warning,
+    Invalid,
+    Inactive
+};
+
+QIcon statusIcon(NavigationStatus status)
+{
+    QIcon icon;
+    for(int scale : {1, 2, 3})
+    {
+        QPixmap image(16 * scale, 16 * scale);
+        image.setDevicePixelRatio(scale);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const QRectF bounds(1, 1, 14, 14);
+        switch(status)
+        {
+        case NavigationStatus::Ready:
+            painter.setBrush(QColor("#13785b"));
+            painter.drawEllipse(bounds);
+            painter.drawPolyline(QPolygonF{{4.5, 8}, {7, 10.5}, {11.5, 5.5}});
+            break;
+        case NavigationStatus::Warning:
+            painter.setBrush(QColor("#ffca61"));
+            painter.setPen(QPen(QColor("#573700"), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawPolygon(QPolygonF{{8, 1}, {15, 14}, {1, 14}});
+            painter.drawLine(8, 6, 8, 9);
+            painter.drawPoint(8, 12);
+            break;
+        case NavigationStatus::Invalid:
+            painter.setBrush(QColor("#be3d4c"));
+            painter.drawEllipse(bounds);
+            painter.drawLine(6, 6, 10, 10);
+            painter.drawLine(6, 10, 10, 6);
+            break;
+        case NavigationStatus::Inactive:
+            painter.setPen(QPen(QColor("#8096a1"), 1.5));
+            painter.drawEllipse(QPointF(8, 8), 3, 3);
+            break;
+        }
+        painter.end();
+        icon.addPixmap(image);
+        icon.addPixmap(image, QIcon::Selected);
+    }
+    return icon;
+}
+} // namespace
 
 AppState& AppState::instance()
 {
@@ -36,15 +92,45 @@ AppState& AppState::instance()
 }
 
 AppState::AppState()
-    : tickIcon(":/tick.png"),
-    warnIcon(":/jason_caution.png"),
-    crossIcon(":/cross.png"),
-    bulletIcon(":/bullet_blue.png")
+    : tickIcon(statusIcon(NavigationStatus::Ready)),
+      warnIcon(statusIcon(NavigationStatus::Warning)),
+      crossIcon(statusIcon(NavigationStatus::Invalid)),
+      bulletIcon(statusIcon(NavigationStatus::Inactive))
 {}
 
 void AppState::setUi(Ui::MainWindow* mainWindowUi)
 {
     ui = mainWindowUi;
+    if(!ui)
+        return;
+
+    const auto updateCompatibility = [form = ui](bool momentum)
+    {
+        if(momentum)
+        {
+            form->stabilityCheckBox->setChecked(false);
+            form->pointInitializationGroupBox->setChecked(false);
+        }
+        form->stabilityCheckBox->setDisabled(momentum);
+        form->pointInitializationGroupBox->setDisabled(momentum);
+        form->stabilitySolverWarning->setVisible(momentum);
+        form->pointSolverWarning->setVisible(momentum);
+        form->stationSummary->setHidden(momentum);
+        form->stabilityCheckBox->setToolTip(momentum ? form->stabilitySolverWarning->text() : QString());
+        form->pointInitializationGroupBox->setToolTip(momentum ? form->pointSolverWarning->text() : QString());
+    };
+    updateCompatibility(ui->momentumSolverCheckBox->isChecked());
+    connect(ui->momentumSolverCheckBox, &QCheckBox::toggled, ui->centralwidget, updateCompatibility);
+
+    auto *inputs = ui->treeWidget->topLevelItem(1);
+    connect(ui->treeWidget, &QTreeWidget::itemDoubleClicked, ui->centralwidget,
+            [form = ui, inputs](QTreeWidgetItem *item, int)
+            {
+                if(item == inputs->child(2))
+                    form->stabilityCheckBox->click();
+                else if(item == inputs->child(3)->child(1) && form->pointInitializationGroupBox->isEnabled())
+                    form->pointInitializationGroupBox->setChecked(true);
+            });
 }
 
 void AppState::setState()

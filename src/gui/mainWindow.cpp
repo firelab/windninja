@@ -383,10 +383,6 @@ void MainWindow::massSolverCheckBoxToggled()
         return;
     }
 
-    ui->stabilityCheckBox->setDisabled(false);
-    ui->stabilityCheckBox->setToolTip("");
-    ui->pointInitializationGroupBox->setDisabled(false);
-    ui->pointInitializationGroupBox->setToolTip("");
     ui->ninjafoamCaseGroupBox->setVisible(false);
 
     if(ui->numberOfProcessorsSpinBox->value() > nThreads)
@@ -415,22 +411,12 @@ void MainWindow::momentumSolverCheckBoxToggled()
 {
     if(!ui->momentumSolverCheckBox->isChecked())
     {
-        ui->stabilityCheckBox->setDisabled(false);
-        ui->stabilityCheckBox->setToolTip("");
-        ui->pointInitializationGroupBox->setDisabled(false);
-        ui->pointInitializationGroupBox->setToolTip("");
         ui->ninjafoamCaseGroupBox->setVisible(false);
         emit updateMetholodyState();
         emit updateStabilityState();
         return;
     }
 
-    ui->stabilityCheckBox->setChecked(false);
-    ui->stabilityCheckBox->setDisabled(true);
-    ui->stabilityCheckBox->setToolTip("The non-neutral stability option is not currently available for the momentum solver.");
-    ui->pointInitializationGroupBox->setChecked(false);
-    ui->pointInitializationGroupBox->setDisabled(true);
-    ui->pointInitializationGroupBox->setToolTip("The point initialization option is not currently available for the momentum solver.");
     ui->ninjafoamCaseGroupBox->setVisible(true);
 
     if(ui->numberOfProcessorsSpinBox->value() > nCores)
@@ -749,17 +735,9 @@ void MainWindow::treeWidgetItemDoubleClicked(QTreeWidgetItem *item, int column)
     {
         ui->diurnalCheckBox->setChecked(!ui->diurnalCheckBox->isChecked());
     }
-    else if (item->text(0) == "Stability Input")
-    {
-        ui->stabilityCheckBox->setChecked(!ui->stabilityCheckBox->isChecked());
-    }
     else if (item->text(0) == "Domain Average Wind")
     {
         ui->domainAverageGroupBox->setChecked(!ui->domainAverageGroupBox->isChecked());
-    }
-    else if (item->text(0) == "Point Initialization")
-    {
-        ui->pointInitializationGroupBox->setChecked(!ui->pointInitializationGroupBox->isChecked());
     }
     else if (item->text(0) == "Weather Model")
     {
