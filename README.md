@@ -1,6 +1,7 @@
 WindNinja
 =========
 [![example workflow](https://github.com/firelab/windninja/actions/workflows/testing.yml/badge.svg)](https://github.com/firelab/windninja/actions)
+[![Windows build](https://github.com/firelab/windninja/actions/workflows/windows-build.yml/badge.svg)](https://github.com/firelab/windninja/actions/workflows/windows-build.yml)
 [![DOI](https://zenodo.org/badge/21244/firelab/windninja.svg)](https://zenodo.org/badge/latestdoi/21244/firelab/windninja)
 
 WindNinja is a diagnostic wind model developed for use in wildland fire modeling.
