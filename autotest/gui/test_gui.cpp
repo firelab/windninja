@@ -185,21 +185,40 @@ private slots:
     QVERIFY(images.first().first().toMap().isEmpty());
   }
 
+  void solverCompatibility()
+  {
+      PointInitializationInput point(&ui, &bridge);
+      auto *inputs = ui.treeWidget->topLevelItem(1);
+      auto *stability = inputs->child(2);
+      auto *stations = inputs->child(3)->child(1);
+      ui.treeWidget->itemDoubleClicked(stability, 0);
+      ui.treeWidget->itemDoubleClicked(stations, 0);
+      QVERIFY(ui.stabilityCheckBox->isChecked());
+      QVERIFY(ui.pointInitializationGroupBox->isChecked());
+
+      ui.momentumSolverCheckBox->click();
+      ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
+      QVERIFY(!ui.stabilityCheckBox->isEnabled());
+      QVERIFY(!ui.pointInitializationGroupBox->isEnabled());
+      QVERIFY(!ui.stabilitySolverWarning->isHidden());
+      QVERIFY(!ui.pointSolverWarning->isHidden());
+      QVERIFY(ui.stationSummary->isHidden());
+      ui.treeWidget->itemDoubleClicked(stability, 0);
+      ui.treeWidget->itemDoubleClicked(stations, 0);
+      QVERIFY(!ui.stabilityCheckBox->isChecked());
+      QVERIFY(!ui.pointInitializationGroupBox->isChecked());
+
+      ui.momentumSolverCheckBox->click();
+      QVERIFY(ui.stabilityCheckBox->isEnabled());
+      QVERIFY(ui.pointInitializationGroupBox->isEnabled());
+      QVERIFY(ui.stabilitySolverWarning->isHidden());
+      QVERIFY(ui.pointSolverWarning->isHidden());
+      QVERIFY(!ui.stationSummary->isHidden());
+      ui.inputsStackedWidget->setCurrentWidget(ui.domainAveragePage);
+  }
+
   void stationSelection() {
     PointInitializationInput point(&ui, &bridge);
-    QVERIFY(ui.pointSolverWarning->isHidden());
-    ui.momentumSolverCheckBox->setChecked(true);
-    ui.pointInitializationGroupBox->setEnabled(false);
-    ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
-    QVERIFY(!ui.pointInitializationGroupBox->isChecked());
-    ui.inputsStackedWidget->setCurrentWidget(ui.domainAveragePage);
-    QVERIFY(!ui.pointSolverWarning->isHidden());
-    QVERIFY(ui.pointSolverWarning->isEnabled());
-    QVERIFY(ui.stationSummary->isHidden());
-    ui.momentumSolverCheckBox->setChecked(false);
-    QVERIFY(ui.pointSolverWarning->isHidden());
-    QVERIFY(!ui.stationSummary->isHidden());
-    ui.pointInitializationGroupBox->setEnabled(true);
     ui.domainAverageGroupBox->setChecked(true);
     ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
     QVERIFY(ui.domainAverageGroupBox->isChecked());
@@ -236,7 +255,12 @@ private slots:
     bridge.chooseStations(rev, {"B"}, false);
     QCOMPARE(ui.stationTable->rowCount(), 2);
     QVERIFY(!state.isPointInitializationValid);
+    ui.inputsStackedWidget->setCurrentWidget(ui.domainAveragePage);
+    ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
+    QVERIFY(!ui.pointInitializationGroupBox->isChecked());
+    QVERIFY(!state.isPointInitializationValid);
     ui.pointInitializationGroupBox->setChecked(true);
+    QVERIFY(state.isPointInitializationValid);
     point.resetDomain();
     ui.selectMapStations->click();
     bridge.reportStations(rev, rows, true);

@@ -43,10 +43,6 @@
 PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge *bridge, QObject *parent)
     : QObject(parent), ui(ui), bridge(bridge)
 {
-    ui->pointSolverWarning->setVisible(ui->momentumSolverCheckBox->isChecked());
-    ui->stationSummary->setHidden(ui->momentumSolverCheckBox->isChecked());
-    connect(ui->momentumSolverCheckBox, &QCheckBox::toggled, ui->pointSolverWarning, &QWidget::setVisible);
-    connect(ui->momentumSolverCheckBox, &QCheckBox::toggled, ui->stationSummary, &QWidget::setHidden);
     connect(ui->openStationFiles, &QPushButton::clicked, this, [this, ui] {
         const auto paths = QFileDialog::getOpenFileNames(ui->centralwidget, "Choose station files",
             QFileInfo(ui->elevationInputFileLineEdit->property("fullpath").toString()).absolutePath(),
@@ -87,6 +83,7 @@ PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge
     connect(ui->weatherStationDataTimestepsSpinBox, &QSpinBox::valueChanged, this, &PointInitializationInput::updateTimes);
     connect(ui->timeZoneComboBox, &QComboBox::currentTextChanged, this, &PointInitializationInput::updateTimes);
     connect(ui->pointInitializationGroupBox, &QGroupBox::toggled, this, [this, ui](bool checked) {
+        allowInitialActivation = false;
         if (!checked) ui->selectMapStations->setChecked(false);
         if (checked) {
             ui->domainAverageGroupBox->setChecked(false);
@@ -97,13 +94,9 @@ PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge
     connect(ui->inputsStackedWidget, &QStackedWidget::currentChanged, this, [this, ui] {
         if (ui->inputsStackedWidget->currentWidget() != ui->pointInitializationPage)
             ui->selectMapStations->setChecked(false);
-        else if(!ui->pointInitializationGroupBox->isEnabled())
-            return;
-        // Browsing the page must not replace a configured wind source.
-        else if(!ui->domainAverageGroupBox->isChecked() && !ui->weatherModelGroupBox->isChecked())
+        else if(allowInitialActivation && ui->pointInitializationGroupBox->isEnabled() &&
+                !ui->domainAverageGroupBox->isChecked() && !ui->weatherModelGroupBox->isChecked())
             ui->pointInitializationGroupBox->setChecked(true);
-        else
-            updateSelection();
     });
     connect(ui->selectMapStations, &QPushButton::toggled, this, [this, ui](bool active) {
         ui->selectMapStations->setText(active ? "Done selecting wx stations" : "Select wx stations from map");

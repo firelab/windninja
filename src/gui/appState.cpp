@@ -101,6 +101,36 @@ AppState::AppState()
 void AppState::setUi(Ui::MainWindow* mainWindowUi)
 {
     ui = mainWindowUi;
+    if(!ui)
+        return;
+
+    const auto updateCompatibility = [form = ui](bool momentum)
+    {
+        if(momentum)
+        {
+            form->stabilityCheckBox->setChecked(false);
+            form->pointInitializationGroupBox->setChecked(false);
+        }
+        form->stabilityCheckBox->setDisabled(momentum);
+        form->pointInitializationGroupBox->setDisabled(momentum);
+        form->stabilitySolverWarning->setVisible(momentum);
+        form->pointSolverWarning->setVisible(momentum);
+        form->stationSummary->setHidden(momentum);
+        form->stabilityCheckBox->setToolTip(momentum ? form->stabilitySolverWarning->text() : QString());
+        form->pointInitializationGroupBox->setToolTip(momentum ? form->pointSolverWarning->text() : QString());
+    };
+    updateCompatibility(ui->momentumSolverCheckBox->isChecked());
+    connect(ui->momentumSolverCheckBox, &QCheckBox::toggled, ui->centralwidget, updateCompatibility);
+
+    auto *inputs = ui->treeWidget->topLevelItem(1);
+    connect(ui->treeWidget, &QTreeWidget::itemDoubleClicked, ui->centralwidget,
+            [form = ui, inputs](QTreeWidgetItem *item, int)
+            {
+                if(item == inputs->child(2))
+                    form->stabilityCheckBox->click();
+                else if(item == inputs->child(3)->child(1) && form->pointInitializationGroupBox->isEnabled())
+                    form->pointInitializationGroupBox->setChecked(true);
+            });
 }
 
 void AppState::setState()
