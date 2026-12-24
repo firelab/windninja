@@ -142,6 +142,9 @@ if(FIRELAB_PACKAGE)
         string(REPLACE "\\" "\\\\" ${key} "${${key}}")
     endforeach()
     configure_file(src/ninja/firelab_keys.h.in firelab_keys.h @ONLY ESCAPE_QUOTES)
+    if(WIN32)
+        add_compile_definitions(FIRELAB_PACKAGE)
+    endif()
 endif()
 
 # Ninja executables
@@ -268,9 +271,6 @@ endif(NINJAFOAM)
 
 if(NINJAFOAM)
     add_compile_definitions(NINJAFOAM)
-    if(WIN32 AND FIRELAB_PACKAGE)
-        add_compile_definitions(FIRELAB_PACKAGE)
-    endif()
     if(WIN32 AND (FIRELAB_PACKAGE OR FOAM_MINGW_PATH))
         find_path(FOAM_MINGW_PATH NAMES platforms/linux64mingw-w64DPOpt/bin/simpleFoam.exe
                   PATH_SUFFIXES OpenFOAM-2.2.x
