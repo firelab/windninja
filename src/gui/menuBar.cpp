@@ -106,6 +106,14 @@ QString panelStyle(bool dark)
             border-radius: 4px;
             padding: 1px 5px;
         }
+        QLabel#pointSolverWarning, QLabel#stabilitySolverWarning {
+            background: %8;
+            color: %9;
+            border-left: 5px solid #df941b;
+            padding: 10px;
+            margin: 5px 5px 0;
+        }
+        QLabel#stabilitySolverWarning { margin: 0 0 8px; }
         QCheckBox { spacing: 6px; }
         QGroupBox {
             border: 1px solid %1;
@@ -126,7 +134,8 @@ QString panelStyle(bool dark)
         .arg(dark ? "#688391" : "#91a6af", dark ? "#91dce6" : "#126678",
              dark ? "#344651" : "#e7f4f6", dark ? "#196a7c" : "#cde9ee",
              dark ? "#ffffff" : "#123a47", dark ? "#293b46" : "#f8fbfc",
-             dark ? "#90a3af" : "#69747b");
+             dark ? "#90a3af" : "#69747b", dark ? "#483414" : "#fff1cd",
+             dark ? "#ffe3a3" : "#593600");
 }
 
 // The console stores explicit foreground colors. Highlight the existing text

@@ -1677,7 +1677,7 @@ p, li { white-space: pre-wrap; }
            <height>16777215</height>
           </size>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayout_6" stretch="0,1">
+         <layout class="QVBoxLayout" name="verticalLayout_6" stretch="0,0,1">
           <property name="spacing">
            <number>0</number>
           </property>
@@ -1693,6 +1693,19 @@ p, li { white-space: pre-wrap; }
           <property name="bottomMargin">
            <number>5</number>
           </property>
+          <item>
+           <widget class="QLabel" name="stabilitySolverWarning">
+            <property name="visible">
+             <bool>false</bool>
+            </property>
+            <property name="text">
+             <string>&lt;b&gt;Stability is unavailable with the momentum solver.&lt;/b&gt;&lt;br/&gt;Under Solver Methodology, select &lt;b&gt;Conservation of Mass&lt;/b&gt; to use stability.</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
           <item>
            <widget class="QCheckBox" name="stabilityCheckBox">
             <property name="sizePolicy">
@@ -2232,6 +2245,16 @@ p, li { white-space: pre-wrap; }
            <number>0</number>
           </property>
           <item>
+           <widget class="QLabel" name="pointSolverWarning">
+            <property name="text">
+             <string>&lt;b&gt;Point Initialization is unavailable with the momentum solver.&lt;/b&gt;&lt;br/&gt;Under Solver Methodology, select &lt;b&gt;Conservation of Mass&lt;/b&gt; to use weather stations.</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QScrollArea" name="pointInitializationScrollArea">
             <property name="frameShape">
              <enum>QFrame::NoFrame</enum>
@@ -2288,7 +2311,7 @@ p, li { white-space: pre-wrap; }
                  </size>
                 </property>
                 <property name="title">
-                 <string>Point Initialization</string>
+                 <string>Use Point Initialization</string>
                 </property>
                 <property name="checkable">
                  <bool>true</bool>
@@ -2297,6 +2320,13 @@ p, li { white-space: pre-wrap; }
                  <bool>false</bool>
                 </property>
                 <layout class="QVBoxLayout" name="verticalLayout_42">
+                 <item>
+                  <widget class="QLabel" name="stationSummary">
+                   <property name="wordWrap">
+                    <bool>true</bool>
+                   </property>
+                  </widget>
+                 </item>
                  <item>
                   <widget class="QLabel" name="stationZone"/>
                  </item>
@@ -2422,13 +2452,6 @@ p, li { white-space: pre-wrap; }
                     </widget>
                    </item>
                   </layout>
-                 </item>
-                 <item>
-                  <widget class="QLabel" name="stationSummary">
-                   <property name="wordWrap">
-                    <bool>true</bool>
-                   </property>
-                  </widget>
                  </item>
                  <item>
                   <widget class="QTableWidget" name="stationTable"/>

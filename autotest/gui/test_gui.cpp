@@ -187,8 +187,29 @@ private slots:
 
   void stationSelection() {
     PointInitializationInput point(&ui, &bridge);
+    QVERIFY(ui.pointSolverWarning->isHidden());
+    ui.momentumSolverCheckBox->setChecked(true);
+    ui.pointInitializationGroupBox->setEnabled(false);
     ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
-    ui.pointInitializationGroupBox->setChecked(true);
+    QVERIFY(!ui.pointInitializationGroupBox->isChecked());
+    ui.inputsStackedWidget->setCurrentWidget(ui.domainAveragePage);
+    QVERIFY(!ui.pointSolverWarning->isHidden());
+    QVERIFY(ui.pointSolverWarning->isEnabled());
+    QVERIFY(ui.stationSummary->isHidden());
+    ui.momentumSolverCheckBox->setChecked(false);
+    QVERIFY(ui.pointSolverWarning->isHidden());
+    QVERIFY(!ui.stationSummary->isHidden());
+    ui.pointInitializationGroupBox->setEnabled(true);
+    ui.domainAverageGroupBox->setChecked(true);
+    ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
+    QVERIFY(ui.domainAverageGroupBox->isChecked());
+    QVERIFY(!ui.pointInitializationGroupBox->isChecked());
+
+    ui.inputsStackedWidget->setCurrentWidget(ui.domainAveragePage);
+    ui.domainAverageGroupBox->setChecked(false);
+    ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
+    QVERIFY(ui.pointInitializationGroupBox->isChecked());
+    QVERIFY(ui.stationSource->isEnabled());
     QVERIFY(!ui.selectMapStations->isEnabled());
     const double corners[] = {-115, 49, -110, 49, -110, 45, -115, 45};
     bridge.setDemCorners(corners);

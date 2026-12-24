@@ -43,6 +43,10 @@
 PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge *bridge, QObject *parent)
     : QObject(parent), ui(ui), bridge(bridge)
 {
+    ui->pointSolverWarning->setVisible(ui->momentumSolverCheckBox->isChecked());
+    ui->stationSummary->setHidden(ui->momentumSolverCheckBox->isChecked());
+    connect(ui->momentumSolverCheckBox, &QCheckBox::toggled, ui->pointSolverWarning, &QWidget::setVisible);
+    connect(ui->momentumSolverCheckBox, &QCheckBox::toggled, ui->stationSummary, &QWidget::setHidden);
     connect(ui->openStationFiles, &QPushButton::clicked, this, [this, ui] {
         const auto paths = QFileDialog::getOpenFileNames(ui->centralwidget, "Choose station files",
             QFileInfo(ui->elevationInputFileLineEdit->property("fullpath").toString()).absolutePath(),
@@ -90,9 +94,16 @@ PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge
         }
         updateSelection();
     });
-    connect(ui->inputsStackedWidget, &QStackedWidget::currentChanged, this, [ui] {
+    connect(ui->inputsStackedWidget, &QStackedWidget::currentChanged, this, [this, ui] {
         if (ui->inputsStackedWidget->currentWidget() != ui->pointInitializationPage)
             ui->selectMapStations->setChecked(false);
+        else if(!ui->pointInitializationGroupBox->isEnabled())
+            return;
+        // Browsing the page must not replace a configured wind source.
+        else if(!ui->domainAverageGroupBox->isChecked() && !ui->weatherModelGroupBox->isChecked())
+            ui->pointInitializationGroupBox->setChecked(true);
+        else
+            updateSelection();
     });
     connect(ui->selectMapStations, &QPushButton::toggled, this, [this, ui](bool active) {
         ui->selectMapStations->setText(active ? "Done selecting wx stations" : "Select wx stations from map");
@@ -286,7 +297,10 @@ void PointInitializationInput::updateSelection()
         widget->setVisible(!local());
     ui->selectMapStations->setEnabled(hasDomain);
     QString message;
-    if (!hasDomain) message = "Choose a DEM in Surface Input.";
+    if(!ui->pointInitializationGroupBox->isChecked())
+        message = tr("Check Use Point Initialization to enable station controls.");
+    else if(!hasDomain)
+        message = "Choose a DEM in Surface Input.";
     else if (!state.isStationTimeValid) message = "Check the times. Allow at least one minute per interval.";
     else if (local() && localFiles.isEmpty()) message = "Choose station CSV files.";
     else if (local()) message = tr("%1 local file(s). No download required.").arg(localFiles.size());

@@ -413,6 +413,7 @@ void MainWindow::massSolverCheckBoxToggled()
 
 void MainWindow::momentumSolverCheckBoxToggled()
 {
+    ui->stabilitySolverWarning->setVisible(ui->momentumSolverCheckBox->isChecked());
     if(!ui->momentumSolverCheckBox->isChecked())
     {
         ui->stabilityCheckBox->setDisabled(false);
@@ -751,7 +752,7 @@ void MainWindow::treeWidgetItemDoubleClicked(QTreeWidgetItem *item, int column)
     }
     else if (item->text(0) == "Stability Input")
     {
-        ui->stabilityCheckBox->setChecked(!ui->stabilityCheckBox->isChecked());
+        ui->stabilityCheckBox->click();
     }
     else if (item->text(0) == "Domain Average Wind")
     {
@@ -759,7 +760,8 @@ void MainWindow::treeWidgetItemDoubleClicked(QTreeWidgetItem *item, int column)
     }
     else if (item->text(0) == "Point Initialization")
     {
-        ui->pointInitializationGroupBox->setChecked(!ui->pointInitializationGroupBox->isChecked());
+        if(ui->pointInitializationGroupBox->isEnabled())
+            ui->pointInitializationGroupBox->setChecked(true);
     }
     else if (item->text(0) == "Weather Model")
     {
