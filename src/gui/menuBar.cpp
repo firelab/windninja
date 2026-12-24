@@ -56,6 +56,43 @@ QPalette darkPalette()
     return palette;
 }
 
+QString panelStyle(bool dark)
+{
+    return QStringLiteral(R"(
+        QSplitter::handle { background: %1; }
+        QSplitter::handle:hover { background: %2; }
+        QTreeWidget#treeWidget { selection-background-color: %4; selection-color: %5; }
+        QTreeWidget#treeWidget::item {
+            padding: 3px 0;
+            border-left: 3px solid transparent;
+        }
+        QTreeWidget#treeWidget::item:hover:!selected { background: %3; }
+        QTreeWidget#treeWidget::item:selected {
+            background: %4;
+            color: %5;
+            border-left-color: %2;
+        }
+        QGroupBox {
+            border: 1px solid %1;
+            border-radius: 5px;
+            margin-top: 0.7em;
+            padding-top: 0.4em;
+            font-weight: bold;
+        }
+        QGroupBox::title {
+            subcontrol-origin: margin;
+            subcontrol-position: top left;
+            left: 8px;
+            padding: 0 4px;
+            background: palette(window);
+        }
+        QGroupBox::title:enabled { color: %2; }
+    )")
+        .arg(dark ? "#688391" : "#91a6af", dark ? "#91dce6" : "#126678",
+             dark ? "#344651" : "#e7f4f6", dark ? "#196a7c" : "#cde9ee",
+             dark ? "#ffffff" : "#123a47");
+}
+
 // The console stores explicit foreground colors. Highlight the existing text
 // without editing the document or losing the original colors on theme changes.
 class DarkConsole : public QSyntaxHighlighter
@@ -94,6 +131,7 @@ void setupAppearance(Ui::MainWindow *ui, MapBridge *bridge)
         // Designer sets explicit palettes on both of these widgets.
         window->setPalette(enabled ? palette : originalWindow);
         ui->consoleTextEdit->setPalette(enabled ? palette : originalConsole);
+        ui->centralwidget->setStyleSheet(panelStyle(enabled));
         console->setDocument(enabled ? ui->consoleTextEdit->document() : nullptr);
         ui->stationLegend->setText(enabled ? QString(originalLegend).replace("#1263bd", "#89caff")
                                                                    .replace("#13804b", "#77d9a5")
@@ -101,7 +139,10 @@ void setupAppearance(Ui::MainWindow *ui, MapBridge *bridge)
         bridge->setDarkMode(enabled);
         QSettings(QSettings::UserScope, "Firelab", app).setValue("darkMode", enabled);
     });
-    action->setChecked(QSettings(QSettings::UserScope, "Firelab", app).value("darkMode", true).toBool());
+    if (QSettings(QSettings::UserScope, "Firelab", app).value("darkMode", true).toBool())
+        action->setChecked(true);
+    else
+        ui->centralwidget->setStyleSheet(panelStyle(false));
 }
 } // namespace
 

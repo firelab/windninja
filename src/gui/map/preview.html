@@ -7,14 +7,14 @@
 <style>
     :root {
         --ink: #1c3744; --muted: #48616f; --heading: #114954; --panel: white; --footer: #f7fafb;
-        --border: #bacbd2; --edge: #dbe5e9; --hover: #e7f4f6; --selected: #dceff1;
+        --border: #91a6af; --edge: #bbcbd2; --hover: #e7f4f6; --selected: #dceff1;
         --disabled: #edf1f3; --disabled-ink: #75828a; --accent: #126678; --error: #a52320;
         accent-color: var(--accent);
     }
     :root.dark {
         color-scheme: dark;
         --ink: #edf5fa; --muted: #bed0da; --heading: #91dce6; --panel: #202c35; --footer: #15212a;
-        --border: #526976; --edge: #394e5c; --hover: #344651; --selected: #196a7c;
+        --border: #688391; --edge: #526976; --hover: #344651; --selected: #196a7c;
         --disabled: #293943; --disabled-ink: #90a3af; --accent: #79d3df; --error: #ff9797;
     }
     body { margin: 0; font: 14px system-ui, sans-serif; color: var(--ink); display: flex;
@@ -31,6 +31,8 @@
     button:not(:disabled), select:not(:disabled), input { cursor: pointer; }
     button:not(:disabled):hover { background: var(--hover); }
     button:disabled, select:disabled { color: var(--disabled-ink); background: var(--disabled); }
+    #layers, #runBar, #runList, #legend { outline: 1px solid var(--border); }
+    #layersToggle:not(:hover) { background: var(--footer); }
     #layers { position: absolute; top: 10px; right: 10px; z-index: 2; max-height: calc(100% - 20px);
               display: flex; flex-direction: column; max-width: calc(100% - 20px);
               background: var(--panel); box-shadow: 0 2px 12px #14384438; border-radius: 7px; font-size: 13px; }
@@ -71,7 +73,8 @@
                background: var(--panel); padding: 4px; border-radius: 6px; box-shadow: 0 2px 12px #14384438; }
     #runList button { display: block; width: 100%; border: none; text-align: left;
                       font-size: 13px; padding: 8px; white-space: pre-line; overflow-wrap: anywhere; }
-    #runList button[aria-current="true"] { background: var(--selected); font-weight: 600; }
+    #runList button[aria-current="true"] { background: var(--selected); font-weight: 600;
+                                            box-shadow: inset 3px 0 var(--accent); }
     #runList button:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
     #runBar:not([hidden]) ~ #legend { bottom: 108px; max-height: calc(50% - 40px); }
     #runBar:not([hidden]) ~ #layers { max-height: calc(100% - 118px); }
