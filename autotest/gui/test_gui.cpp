@@ -185,6 +185,25 @@ private slots:
     QVERIFY(images.first().first().toMap().isEmpty());
   }
 
+  void momentumBeforePointInitialization()
+  {
+      PointInitializationInput point(&ui, &bridge);
+      ui.momentumSolverCheckBox->click();
+      ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
+      QVERIFY(!ui.pointInitializationGroupBox->isEnabled());
+      QVERIFY(!ui.pointInitializationGroupBox->isChecked());
+      QVERIFY(!ui.pointSolverWarning->isHidden());
+      QVERIFY(!ui.stationSource->isEnabled());
+
+      ui.inputsStackedWidget->setCurrentWidget(ui.domainAveragePage);
+      ui.momentumSolverCheckBox->click();
+      ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
+      QVERIFY(ui.pointInitializationGroupBox->isChecked());
+      QVERIFY(ui.stationSource->isEnabled());
+      ui.pointInitializationGroupBox->setChecked(false);
+      ui.inputsStackedWidget->setCurrentWidget(ui.domainAveragePage);
+  }
+
   void solverCompatibility()
   {
       PointInitializationInput point(&ui, &bridge);
