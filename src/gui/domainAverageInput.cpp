@@ -35,7 +35,8 @@ DomainAverageInput::DomainAverageInput(Ui::MainWindow* ui, QObject* parent)
     ui(ui)
 {
     setupDomainAverageTableWidgets();
-    ui->domainAverageTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    ui->domainAverageTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    ui->domainAverageTable->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
 
     ui->domainAverageTable->setTabKeyNavigation(false);
 

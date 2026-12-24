@@ -28,6 +28,7 @@
  *****************************************************************************/
 
 #include "appState.h"
+#include <QIconEngine>
 #include <QPainter>
 
 namespace
@@ -40,15 +41,29 @@ enum class NavigationStatus
     Inactive
 };
 
-QIcon statusIcon(NavigationStatus status)
+class StatusIconEngine final : public QIconEngine
 {
-    QIcon icon;
-    for(int scale : {1, 2, 3})
+public:
+    explicit StatusIconEngine(NavigationStatus status)
+        : status(status)
     {
-        QPixmap image(16 * scale, 16 * scale);
-        image.setDevicePixelRatio(scale);
-        image.fill(Qt::transparent);
-        QPainter painter(&image);
+    }
+
+    QIconEngine *clone() const override
+    {
+        return new StatusIconEngine(status);
+    }
+
+    void paint(QPainter *target, const QRect &rect, QIcon::Mode mode, QIcon::State) override
+    {
+        QPainter &painter = *target;
+        painter.save();
+        const qreal side = qMin(rect.width(), rect.height());
+        painter.translate(rect.x() + (rect.width() - side) / 2, rect.y() + (rect.height() - side) / 2);
+        painter.scale(side / 16, side / 16);
+        if(mode == QIcon::Disabled)
+            painter.setOpacity(painter.opacity() * 0.45);
+        painter.setBrush(Qt::NoBrush);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(QPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         const QRectF bounds(1, 1, 14, 14);
@@ -57,7 +72,7 @@ QIcon statusIcon(NavigationStatus status)
         case NavigationStatus::Ready:
             painter.setBrush(QColor("#13785b"));
             painter.drawEllipse(bounds);
-            painter.drawPolyline(QPolygonF{{4.5, 8}, {7, 10.5}, {11.5, 5.5}});
+            painter.drawPolyline(QPolygonF{{4, 8}, {7, 11}, {12, 5.5}});
             break;
         case NavigationStatus::Warning:
             painter.setBrush(QColor("#ffca61"));
@@ -69,19 +84,24 @@ QIcon statusIcon(NavigationStatus status)
         case NavigationStatus::Invalid:
             painter.setBrush(QColor("#be3d4c"));
             painter.drawEllipse(bounds);
-            painter.drawLine(6, 6, 10, 10);
-            painter.drawLine(6, 10, 10, 6);
+            painter.drawLine(QLineF(5.5, 5.5, 10.5, 10.5));
+            painter.drawLine(QLineF(5.5, 10.5, 10.5, 5.5));
             break;
         case NavigationStatus::Inactive:
             painter.setPen(QPen(QColor("#8096a1"), 1.5));
             painter.drawEllipse(QPointF(8, 8), 3, 3);
             break;
         }
-        painter.end();
-        icon.addPixmap(image);
-        icon.addPixmap(image, QIcon::Selected);
+        painter.restore();
     }
-    return icon;
+
+private:
+    NavigationStatus status;
+};
+
+QIcon statusIcon(NavigationStatus status)
+{
+    return QIcon(new StatusIconEngine(status));
 }
 } // namespace
 

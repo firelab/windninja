@@ -159,10 +159,31 @@ public:
     }
 };
 
+QFont largerFont(QFont font)
+{
+    if(font.pointSizeF() > 0)
+        font.setPointSizeF(font.pointSizeF() + 2);
+    else
+        font.setPixelSize(font.pixelSize() + 3);
+    return font;
+}
+
 void setupAppearance(Ui::MainWindow *ui, MapBridge *bridge)
 {
     auto *window = ui->centralwidget->window();
-    auto heading = ui->treeWidget->font();
+    const auto menuFont = largerFont(ui->menuBar->font());
+    ui->menuBar->setFont(menuFont);
+    for(auto *menu : ui->menuBar->findChildren<QMenu *>())
+        menu->setFont(menuFont);
+    const auto navigationFont = largerFont(ui->treeWidget->font());
+    ui->treeWidget->setFont(navigationFont);
+    ui->consoleTextEdit->setFont(largerFont(ui->consoleTextEdit->font()));
+    const auto fontSize = navigationFont.pointSizeF() > 0
+                              ? QStringLiteral("%1pt").arg(navigationFont.pointSizeF())
+                              : QStringLiteral("%1px").arg(navigationFont.pixelSize());
+    ui->inputsStackedWidget->setStyleSheet(QStringLiteral("QWidget { font-size: %1; }").arg(fontSize));
+
+    auto heading = navigationFont;
     heading.setBold(true);
     for(int i = 0; i < ui->treeWidget->topLevelItemCount(); ++i)
         ui->treeWidget->topLevelItem(i)->setFont(0, heading);
