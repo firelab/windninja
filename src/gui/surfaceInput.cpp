@@ -194,8 +194,6 @@ void SurfaceInput::elevationInputTypePushButtonClicked()
 
 void SurfaceInput::boundingBoxReceived(double north, double south, double east, double west)
 {
-    qDebug() << "north south east west =" << QString::number(north) << QString::number(south) << QString::number(east) << QString::number(west);
-
     QSignalBlocker northBlock(ui->boundingBoxNorthLineEdit);
     QSignalBlocker eastBlock(ui->boundingBoxEastLineEdit);
     QSignalBlocker southBlock(ui->boundingBoxSouthLineEdit);
