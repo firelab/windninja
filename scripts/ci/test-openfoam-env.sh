@@ -17,15 +17,33 @@ bash "$setup" ON
 cmp "$rc" "$home/first"
 bash -c 'source ~/.bashrc; [[ $WM_PROJECT_VERSION == 11 ]] && alias foam9'
 
-mkdir -p "$home/foam9/etc"
-echo 'export WM_PROJECT_VERSION=9' > "$home/foam9/etc/bashrc"
-cat > "$rc" <<'BASH'
+# Model an older OpenFOAM setup added after the first installation.
+mkdir -p "$home/foam9"/{etc,bin,lib}
+ln -s /bin/false "$home/foam9/bin/wmake"
+cat > "$home/foam9/etc/bashrc" <<'BASH'
+export WM_PROJECT_VERSION=9 WM_PROJECT_DIR=$FOAM_ROOT
+export PATH="$FOAM_ROOT/bin:$PATH"
+export LD_LIBRARY_PATH="$FOAM_ROOT/lib:${LD_LIBRARY_PATH:-}"
+BASH
+cat >> "$rc" <<'BASH'
 FOAM_ROOT=$HOME/foam9
 source "$FOAM_ROOT/etc/bashrc"
 BASH
 cp "$rc" "$home/original"
 bash "$setup" OFF
 cmp "$rc" "$home/original"
-bash -c 'source ~/.bashrc; [[ $WM_PROJECT_VERSION == 9 ]]'
+bash -c 'source ~/.bashrc; [[ $WM_PROJECT_VERSION == 9 && $(command -v wmake) == "$HOME/foam9/bin/wmake" ]]'
 bash "$setup" ON
-bash -c 'source ~/.bashrc; [[ $WM_PROJECT_VERSION == 11 && $WM_PROJECT_DIR == /opt/openfoam11 ]]'
+[[ $(grep -Fxc '# WindNinja OpenFOAM 11 initialization' "$rc") == 1 ]]
+bash -c '
+    source ~/.bashrc
+    set -eu
+    [[ $FOAM_ROOT == "$HOME/foam9" ]]
+    [[ $WM_PROJECT_VERSION == 11 && $WM_PROJECT_DIR == /opt/openfoam11 ]]
+    [[ $(command -v wmake) == /opt/openfoam11/wmake/wmake ]]
+    [[ $(command -v simpleFoam) == /opt/openfoam11/bin/simpleFoam ]]
+    [[ $FOAM_LIBBIN == /opt/openfoam11/* && -f $FOAM_LIBBIN/libOpenFOAM.so ]]
+    [[ :$LD_LIBRARY_PATH: == *:"$FOAM_LIBBIN":* ]]
+    [[ :$LD_LIBRARY_PATH: == *:"$FOAM_USER_LIBBIN":* ]]
+    [[ :$LD_LIBRARY_PATH: != *:"$FOAM_ROOT/lib":* ]]
+'
