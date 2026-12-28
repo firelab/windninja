@@ -1,3 +1,4 @@
+#include "comboPopupFilter.h"
 #include "appState.h"
 #include "demFootprint.h"
 #include "mapBridge.h"
@@ -39,6 +40,29 @@ class GuiTest : public QObject {
   }
 
 private slots:
+    void comboPopupPlacement()
+    {
+        QComboBox combo;
+        combo.addItems({"One", "Two"});
+        combo.move(100, 100);
+        combo.show();
+        combo.showPopup();
+        QWidget *popup = combo.view()->window();
+        ComboPopupFilter filter;
+        qApp->installEventFilter(&filter);
+        QShowEvent show;
+        const QRect original = popup->geometry();
+        QApplication::sendEvent(popup, &show);
+        QCOMPARE(popup->geometry(), original);
+
+        const QRect area = combo.screen()->availableGeometry();
+        popup->move(area.right() + 100, area.top());
+        QVERIFY(!combo.screen()->geometry().intersects(popup->geometry()));
+        QApplication::sendEvent(popup, &show);
+        QCOMPARE(popup->pos(), combo.mapToGlobal(QPoint(0, combo.height())));
+        combo.hidePopup();
+    }
+
   void initTestCase() {
     QCOMPARE(NinjaInit("", nullptr), NINJA_SUCCESS);
     ui.setupUi(&window);
