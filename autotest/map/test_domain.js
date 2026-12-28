@@ -36,3 +36,64 @@ test('replacing or clearing a DEM removes its old raster and keeps wind above th
     assert.equal(image, null);
     assert.equal(controls.showDem.disabled, true);
 });
+
+test('box measurements follow parallels and meridians and label both units', () => {
+    const {domainCorners, domainMeasurements, distanceLabel} = viewer(['mapSetup']);
+    const [west, north] = domainMeasurements(domainCorners([-115, 59, -114, 60]));
+    assert.deepEqual(Array.from(west.position), [-115, 59.5]);
+    assert.deepEqual(Array.from(north.position), [-114.5, 60]);
+    assert.ok(Math.abs(west.meters - 111404) < 2);
+    assert.ok(Math.abs(north.meters - 55800) < 1);
+    assert.equal(distanceLabel(1609.344), '1.0 mi\n1.6 km');
+    assert.equal(distanceLabel(20), '<0.1 mi\n<0.1 km');
+});
+
+test('DEM measurements follow the projected raster dimensions starting at NE', () => {
+    const {domainMeasurements} = viewer(['mapSetup']);
+    const corners = [[-114, 48], [-114.01, 47], [-115.01, 47], [-115, 48]];
+    const edges = domainMeasurements(corners, [22200, 27600]);
+    assert.deepEqual(Array.from(edges, edge => edge.meters), [27600, 22200]);
+    assert.deepEqual(Array.from(edges[0].position), [-115.005, 47.5]);
+    assert.deepEqual(Array.from(edges[1].position), [-114.5, 48]);
+});
+
+test('measurements follow the selection, then the DEM boundary and its visibility', () => {
+    const markers = new Set();
+    class Marker {
+        constructor({element}) { this.node = element; }
+        getElement() { return this.node; }
+        setLngLat(point) { this.point = point; return this; }
+        addTo() { markers.add(this); return this; }
+        remove() { markers.delete(this); }
+    }
+    const controls = {boundary: {checked: true}, setupTools: {}, fitDomain: {}, drawHint: {}};
+    const page = viewer(['mapSetup'], {
+        element: id => controls[id], document: {createElement: () => ({})},
+        maplibregl: {Marker, LngLatBounds: class { extend() {} }}, mapPadding() {}
+    });
+    page.setupDemOverlay = page.setupStationLayer = () => {};
+    let sync;
+    const bridge = {
+        setup: {box: [-115, 59, -114, 60], dem: []},
+        setupChanged: {connect(fn) { sync = fn; }},
+        stationSetup: {}, stationSetupChanged: {connect() {}}
+    };
+    page.setupMapInputs({
+        getCanvas: () => ({style: {}, addEventListener() {}}),
+        addSource() {}, addLayer() {}, on() {}, fitBounds() {}, setLayoutProperty() {},
+        getSource: () => ({setData() {}})
+    }, bridge);
+    assert.equal(markers.size, 2);
+    assert.match([...markers][1].node.textContent, /55\.8 km/);
+    bridge.setup = {box: [], dem: [[-114, 60], [-114, 59], [-115, 59], [-115, 60]],
+        demMeters: [55000, 111000]};
+    sync();
+    assert.equal(markers.size, 2);
+    assert.match([...markers][0].node.textContent, /111\.0 km/);
+    controls.boundary.checked = false;
+    controls.boundary.onchange();
+    assert.equal(markers.size, 0);
+    controls.boundary.checked = true;
+    controls.boundary.onchange();
+    assert.equal(markers.size, 2);
+});

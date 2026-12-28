@@ -9,6 +9,29 @@ function domainBounds(a, b) {
             Math.max(a.lng, b.lng), Math.max(a.lat, b.lat)];
 }
 
+function domainMeasurements(points, demMeters) {
+    if (!points.length) return [];
+    // The left and top edges start at SW and NW. DEM rings start at NE.
+    const [sw, nw, ne] = demMeters ? [points[2], points[3], points[0]] : points;
+    const radians = Math.PI / 180;
+    // WGS84 radii of curvature at the midpoint of each selection edge.
+    const a = 6378137, e2 = 0.00669437999014;
+    return [[sw, nw], [nw, ne]].map(([[lng, lat], [x, y]], i) => {
+        const position = [(lng + x) / 2, (lat + y) / 2];
+        if (demMeters) return {position, meters: demMeters[1 - i]};
+        const phi = position[1] * radians;
+        const scale = Math.sqrt(1 - e2 * Math.sin(phi) ** 2);
+        const meters = lat === y ? Math.abs(x - lng) * radians * a * Math.cos(phi) / scale :
+            Math.abs(y - lat) * radians * a * (1 - e2) / scale ** 3;
+        return {position, meters};
+    });
+}
+
+function distanceLabel(meters) {
+    const format = value => value > 0 && value < 0.05 ? '<0.1' : value.toFixed(1);
+    return format(meters / 1609.344) + ' mi\n' + format(meters / 1000) + ' km';
+}
+
 function setupMapInputs(map, bridge) {
     element('setupTools').hidden = false;
     setupDemOverlay(map, bridge);
@@ -27,13 +50,31 @@ function setupMapInputs(map, bridge) {
             paint: {'line-color': id === 'dem' ? '#18262d' : '#0075bb', 'line-width': 2.5}});
     }
 
+    const labels = [];
+    function measure(box) {
+        const edges = box.length ? domainMeasurements(box) :
+            boundary.checked ? domainMeasurements(state.dem, state.demMeters) : [];
+        while (labels.length > edges.length) labels.pop().remove();
+        edges.forEach(({position, meters}, i) => {
+            if (!labels[i]) {
+                const node = document.createElement('div');
+                node.className = 'domain-distance';
+                labels[i] = new maplibregl.Marker({element: node}).setLngLat(position).addTo(map);
+            }
+            labels[i].getElement().textContent = distanceLabel(meters);
+            labels[i].setLngLat(position);
+        });
+    }
+
     const boundary = element('boundary');
     boundary.onchange = () => {
         for (const id of ['dem', 'dem-halo'])
             map.setLayoutProperty(id, 'visibility', boundary.checked ? 'visible' : 'none');
+        measure(state.box.length ? domainCorners(state.box) : []);
     };
 
     function outline(id, points) {
+        if (id === 'domain' && !(rectangle && start)) measure(points);
         map.getSource(id).setData(points.length ? {
             type: 'Feature', properties: {},
             geometry: {type: 'LineString', coordinates: [...points, points[0]]}
@@ -50,7 +91,7 @@ function setupMapInputs(map, bridge) {
         if (!points.length) return;
         const bounds = new maplibregl.LngLatBounds();
         points.forEach(point => bounds.extend(point));
-        map.fitBounds(bounds, {padding: mapPadding(35), maxZoom: 19, duration: 0});
+        map.fitBounds(bounds, {padding: mapPadding(48), maxZoom: 19, duration: 0});
     }
     fit.onclick = fitDomain;
     map.on('windbounds', event => {

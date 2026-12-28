@@ -161,12 +161,13 @@ bool MapBridge::setBounds(double north, double south, double east, double west, 
     return true;
 }
 
-void MapBridge::setDemCorners(const double *corners)
+void MapBridge::setDemCorners(const double *corners, const QSizeF &sizeMeters)
 {
     QVariantList points;
     for (int i = 0; i < 8; i += 2)
         points.append(QVariant(QVariantList{corners[i], corners[i + 1]}));
     mapSetup["dem"] = points;
+    mapSetup["demMeters"] = QVariantList{sizeMeters.width(), sizeMeters.height()};
     setDrawing(false);
 }
 

@@ -289,7 +289,7 @@ void SurfaceInput::surfaceInputDownloadCancelButtonClicked()
 
     if(!ui->elevationInputFileLineEdit->property("fullpath").toString().isEmpty())
     {
-        mapBridge->setDemCorners(DEMCorners);
+        mapBridge->setDemCorners(DEMCorners, demSizeMeters);
     }
 }
 
@@ -430,7 +430,7 @@ void SurfaceInput::elevationInputFileLineEditTextChanged(const QString &demFileP
     ui->meshResolutionSpinBox->setValue(computeMeshResolution(ui->meshResolutionComboBox->currentIndex(), ui->momentumSolverCheckBox->isChecked()));
     updateMeshResolutionByUnits();
 
-    mapBridge->setDemCorners(DEMCorners);
+    mapBridge->setDemCorners(DEMCorners, demSizeMeters);
 
     state.GDALXSize = GDALXSize;
     state.GDALYSize = GDALYSize;
@@ -1059,6 +1059,7 @@ bool SurfaceInput::loadDemMetadata(const QString demFilePath)
     int tmp_GDALXSize, tmp_GDALYSize;
     double tmp_GDALCellSize, tmp_GDALMaxValue, tmp_GDALMinValue;
     double tmp_DEMCorners[8];
+    double metersPerUnit;
 
     CPLSetConfigOption( "GDAL_PAM_ENABLED", "OFF" );
 
@@ -1139,7 +1140,7 @@ bool SurfaceInput::loadDemMetadata(const QString demFilePath)
             return false;
         }
 
-        // if it gets here, it has a valid projected coordinate system
+        metersPerUnit = oSRS.GetLinearUnits();
     }
 
     // check for no data values
@@ -1219,6 +1220,18 @@ bool SurfaceInput::loadDemMetadata(const QString demFilePath)
     GDALXSize = tmp_GDALXSize;
     GDALYSize = tmp_GDALYSize;
     GDALCellSize = tmp_GDALCellSize;
+    const double cellMeters = GDALCellSize * metersPerUnit;
+    demSizeMeters = QSizeF(GDALXSize * cellMeters, GDALYSize * cellMeters);
+    const double area = demSizeMeters.width() * demSizeMeters.height();
+    const auto formatArea = [](double value) {
+        if (value > 0 && value < 0.05)
+            return QStringLiteral("<") + QLocale().toString(0.1, 'f', 1);
+        return QLocale().toString(value, 'f', 1);
+    };
+    ui->domainAreaLabel->setText(
+        tr("Area %1 mi² / %2 km²")
+            .arg(formatArea(area / (1609.344 * 1609.344)), formatArea(area / 1e6)));
+    ui->domainAreaLabel->show();
     GDALMaxValue = tmp_GDALMaxValue;
     GDALMinValue = tmp_GDALMinValue;
     DEMCorners[0] = tmp_DEMCorners[0];

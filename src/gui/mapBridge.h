@@ -31,6 +31,7 @@
 #define BRIDGE_H
 
 #include <QObject>
+#include <QSizeF>
 #include <QVariantMap>
 #include <QStringList>
 #include <QTimeZone>
@@ -59,7 +60,7 @@ public:
 
     void setTimeZone(const QString &id);
     void setRuns(const QStringList &files, const QString &units = {}, const QStringList &initialization = {});
-    void setDemCorners(const double *corners);
+    void setDemCorners(const double *corners, const QSizeF &sizeMeters);
     void setDrawing(bool drawing);
     bool setBounds(double north, double south, double east, double west, bool editable = true);
     QVariantMap stationSetup() const { return stationState; }

@@ -268,7 +268,8 @@ private slots:
     QVERIFY(ui.stationSource->isEnabled());
     QVERIFY(!ui.selectMapStations->isEnabled());
     const double corners[] = {-115, 49, -110, 49, -110, 45, -115, 45};
-    bridge.setDemCorners(corners);
+    bridge.setDemCorners(corners, QSizeF(3000, 2000));
+    QCOMPARE(bridge.setup()["demMeters"].toList(), QVariantList({3000.0, 2000.0}));
     point.resetDomain();
     ui.selectMapStations->click();
     QVERIFY(bridge.stationSetup()["active"].toBool());
