@@ -28,9 +28,15 @@ jobs:
           - os: ubuntu-22.04
             check_name: Linux build and test
             installer: build_deps_ubuntu_2204.sh
+            foam: 11
           - os: ubuntu-24.04
             check_name: Linux build and test (ubuntu-24.04)
             installer: build_deps_ubuntu_2404.sh
+            foam: 11
+          - os: ubuntu-26.04
+            check_name: Linux build and test (ubuntu-26.04, OpenFOAM 14)
+            installer: build_deps_ubuntu_2604.sh
+            foam: 14
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -41,7 +47,7 @@ jobs:
       - name: Install dependencies
         run: scripts/${{ matrix.installer }}
       - name: Test OpenFOAM Bash initialization
-        run: bash scripts/ci/test-openfoam-env.sh
+        run: bash scripts/ci/test-openfoam-env.sh ${{ matrix.foam }}
       - name: Configure
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
@@ -60,7 +66,7 @@ jobs:
         timeout-minutes: 15
         run: |
           cmake --install build --prefix "$RUNNER_TEMP/install"
-          bash scripts/ci/verify-linux.sh "$RUNNER_TEMP/install" "$RUNNER_TEMP/foam"
+          bash scripts/ci/verify-linux.sh "$RUNNER_TEMP/install" "$RUNNER_TEMP/foam" ${{ matrix.foam }}
 
       - name: Upload test diagnostics on failure
         if: failure()

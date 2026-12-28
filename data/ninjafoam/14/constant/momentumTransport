@@ -21,9 +21,9 @@ RAS
     model           RNGkEpsilon;
 
     turbulence      on;
-    // Approximate the uncapped v11 RNG k-epsilon model. The v14 default
-    // limits turbulent viscosity to 1e5 times molecular viscosity.
-    nutMaxCoeff     1e15;
+    // The v11 regression cases reach nut/nu = 4.89e8. Retain a finite cap
+    // above that range to avoid clipping atmospheric mixing at the v14 default (1e5).
+    nutMaxCoeff     1e9;
 
     printCoeffs     on;
 
