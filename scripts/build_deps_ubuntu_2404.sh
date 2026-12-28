@@ -1,28 +1,7 @@
 #!/bin/bash
-
-# Install necessary dependencies
-sudo apt install -y pkg-config \
-                    libboost-program-options-dev \
-                    libboost-date-time-dev \
-                    libboost-test-dev \
-                    libshp-dev
-
-# Install LLVM OpenMP
-sudo apt install -y libomp-dev
-
-# Install qt6 
-sudo apt install -y qt6-base-dev qt6-webengine-dev
-
-# Install GDAL
-sudo apt install -y libgdal-dev
-
-# Install hwloc, for OpenFOAM
-sudo apt install -y libhwloc-dev
-
-# Use OpenFOAM 11; OpenFOAM 9 not available for Ubuntu 24.04
-# add the dl.openfoam.org repo and install OpenFOAM 11
-sudo sh -c "wget -O - https://dl.openfoam.org/gpg.key > /etc/apt/trusted.gpg.d/openfoam.asc"
-sudo add-apt-repository -y http://dl.openfoam.org/ubuntu
-sudo apt update
-sudo apt install -y openfoam11
-echo "source /opt/openfoam11/etc/bashrc" >> ~/.bashrc
+# For CLI only without NinjaFoam, set NINJA_GUI=OFF NINJAFOAM=OFF.
+# NinjaFoam builds libWindNinja.so and applyInit against /opt/openfoam11.
+# INSTALL_OPENFOAM=OFF skips package installation when 11 is already installed.
+# By default new Bash sessions select OpenFOAM 11 after existing startup settings.
+# Set SETUP_OPENFOAM_ENV=OFF to leave ~/.bashrc unchanged.
+exec bash "$(dirname "$0")/install_ubuntu_deps.sh" noble
