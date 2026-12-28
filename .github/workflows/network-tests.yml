@@ -28,7 +28,7 @@ jobs:
       - name: Test live weather services
         env:
           WINDNINJA_DATA: ${{ github.workspace }}/data
-        run: ctest --test-dir build --no-tests=error --output-on-failure --timeout 600 -L network -LE excluded_service
+        run: ctest --test-dir build --no-tests=error --output-on-failure --timeout 600 -L network
 
       - name: Upload test diagnostics on failure
         if: failure()

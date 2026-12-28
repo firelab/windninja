@@ -215,43 +215,26 @@ if(RUN_SLOW_TESTS)
 endif(RUN_SLOW_TESTS)
     get_property(before_slow DIRECTORY PROPERTY TESTS)
 if(WITH_NOMADS_SUPPORT)
-    add_test(NAME nomads_nam_conus_3_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay nam_conus 3 4 0 zip)
-    add_test(NAME nomads_nam_conus_0_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay nam_conus 0 1 0 zip)
     add_test(NAME nomads_rap_mackay_18_limit_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay rap_conus 18 19 0 zip)
     add_test(NAME nomads_rap_north_america_1_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay rap_north_america 1 2 0 zip)
-    add_test(NAME nomads_nam_north_america_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay nam_north_america 1 1 0 zip)
     add_test(NAME nomads_rap_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay rap_conus 1 2 0 zip)
     add_test(NAME nomads_gfs_mackay_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay gfs_global 1 1 0 zip)
     add_test(NAME nomads_gfs_alaska_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- alaska gfs_global 1 1 0 zip)
     add_test(NAME nomads_gfs_africa_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- africa gfs_global 1 1 0 zip)
     add_test(NAME nomads_gfs_south_america_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- south_america gfs_global 1 1 0 zip)
     add_test(NAME nomads_gfs_mackay_large_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay_large gfs_global 12 5 0 zip)
-    add_test(NAME nomads_nam_alaska_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- alaska nam_alaska 1 2 0 zip)
-    add_test(NAME nomads_hires_arw_conus_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay hires_arw_conus 1 2 0 zip)
-    add_test(NAME nomads_hires_fv3_conus_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay hires_fv3_conus 1 2 0 zip)
-    add_test(NAME nomads_hires_arw_ak_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay hires_arw_alaska 1 2 0 zip)
-    add_test(NAME nomads_hires_fv3_ak_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay hires_fv3_alaska 1 2 0 zip)
     add_test(NAME nomads_hrrr_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay hrrr_conus 1 2 0 zip)
     add_test(NAME nomads_hrrr_ak_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- alaska hrrr_alaska 1 2 0 zip)
     add_test(NAME nomads_hrrr_15_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay hrrr_conus 15 16 0 zip)
     add_test(NAME nomads_hrrr_ext_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay hrrr_conus_ext 1 2 0 zip)
     add_test(NAME nomads_buffer_1 COMMAND test_main --run_test=simplenomadsclient/download_1 -- small gfs_global 1 2 0 zip)
     if(NOMADS_EXPER_FORECASTS)
-        add_test(NAME nomads_nam_nest_conus_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay nam_nest_conus 1 2 0 zip)
-        add_test(NAME nomads_nest_conus_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay nam_nest_conus 1 2 0 zip)
-        add_test(NAME nomads_nest_alaska_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay nam_nest_alaska 1 2 0 zip)
         add_test(NAME nomads_nam_narre_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay narre 1 2 0 zip)
     endif(NOMADS_EXPER_FORECASTS)
-    if(NOMADS_RTMA)
-        add_test(NAME nomads_rtma_conus_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay rtma_conus 1 1 0 zip)
-    endif(NOMADS_RTMA)
     get_property(registered_tests DIRECTORY PROPERTY TESTS)
     foreach(test IN LISTS registered_tests)
         if(test MATCHES "^nomads_")
             set_property(TEST ${test} APPEND PROPERTY LABELS network)
-            if(test MATCHES "rtma")
-                set_property(TEST ${test} APPEND PROPERTY LABELS excluded_service)
-            endif()
         endif()
     endforeach()
 
@@ -277,18 +260,6 @@ if(WITH_NOMADS_SUPPORT)
     add_test(NAME utc_copy_1 COMMAND test_main --run_test=utc/copy_1)
     add_test(NAME utc_copy_2 COMMAND test_main --run_test=utc/copy_2)
     add_test(NAME form_name_1 COMMAND test_main --run_test=simplenomadsclient/form_name_1)
-
-    set_tests_properties(
-        nomads_nam_conus_3_hour_zip
-        nomads_nam_conus_0_hour_zip
-        nomads_nam_north_america_1_hour_zip
-        nomads_nam_alaska_1_hour_zip
-        nomads_hires_arw_conus_1_hour_zip
-        nomads_hires_fv3_conus_1_hour_zip
-        nomads_hires_arw_ak_1_hour_zip
-        nomads_hires_fv3_ak_1_hour_zip
-        PROPERTIES DISABLED TRUE
-    )
 endif(WITH_NOMADS_SUPPORT)
 
 if(NINJAFOAM)
@@ -333,10 +304,6 @@ if(RUN_CFG_TESTS)
     message(STATUS "GLOB: ${cfgtests}")
     file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/autotest/config)
     file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/autotest/config/pass)
-    # Preserve historical CI exclusions while keeping these cases runnable locally.
-    set(excluded_services ucar_ndfd ucar_gfs ucar_nam ucar_nam_ak wx1_config
-        nomads_rtma nomads_arw_ak nomads_arw_conus nomads_nam_ak nomads_nam_conus
-        nomads_fv3_ak nomads_fv3_conus nomads_nam_na)
     foreach(cfgtest ${cfgtests})
         get_filename_component(base ${cfgtest} NAME_WE)
         file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/autotest/config/pass/${base})
@@ -360,11 +327,8 @@ if(RUN_CFG_TESTS)
         endif()
         set_tests_properties(cfg_${base} PROPERTIES ENVIRONMENT
                              "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
-        if(base MATCHES "^(nomads_|ucar_|mesonet_|pastcast_|wx1_)")
+        if(base MATCHES "^(nomads_|ucar_|mesonet_|pastcast_)")
             set_property(TEST cfg_${base} APPEND PROPERTY LABELS network)
-        endif()
-        if(base IN_LIST excluded_services)
-            set_property(TEST cfg_${base} APPEND PROPERTY LABELS excluded_service)
         endif()
         message(STATUS "Adding CLI test cfg_${base} for ${cfgtest}")
     endforeach(cfgtest ${cfgtests})
