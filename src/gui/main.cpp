@@ -31,6 +31,7 @@
 #include "windninja.h"
 #include <QApplication>
 #include <QSplashScreen>
+#include <QScreen>
 #include <QPixmap>
 #include <QMessageBox>
 #include <QPropertyAnimation>
@@ -70,7 +71,7 @@ int main(int argc, char *argv[])
     try {
         w = new MainWindow;
         w->setMinimumSize(800, 600);
-        w->resize(800, 600);
+        w->resize(w->size().boundedTo(w->screen()->availableGeometry().size()));
     } catch (...) {
         QMessageBox::critical(
             nullptr,

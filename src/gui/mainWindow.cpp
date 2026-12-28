@@ -63,6 +63,8 @@ MainWindow::MainWindow(QWidget *parent)
     auto *mapLayout = new QVBoxLayout(ui->mapPanelWidget);
     mapLayout->setContentsMargins(0, 0, 0, 0);
     mapLayout->addWidget(webEngineView);
+    ui->MapSplitter->setStretchFactor(0, 1);
+    ui->MapSplitter->setSizes({480, 720});
     menuBar = new MenuBar(ui, mapBridge, this);
     surfaceInput = new SurfaceInput(ui, mapBridge, this);
     domainAverageInput = new DomainAverageInput(ui, this);
