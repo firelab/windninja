@@ -14,15 +14,27 @@ function domainMeasurements(points, demMeters) {
     // The left and top edges start at SW and NW. DEM rings start at NE.
     const [sw, nw, ne] = demMeters ? [points[2], points[3], points[0]] : points;
     const radians = Math.PI / 180;
-    // WGS84 radii of curvature at the midpoint of each selection edge.
+    // WGS84 semi-major axis and eccentricity squared.
     const a = 6378137, e2 = 0.00669437999014;
+    // Integrate the meridional radius with Simpson's rule over at most 5° per panel.
+    function meridianLength(south, north) {
+        const radius = phi => a * (1 - e2) / (1 - e2 * Math.sin(phi) ** 2) ** 1.5;
+        const panels = Math.max(1, Math.ceil((north - south) / 5));
+        const step = (north - south) * radians / panels;
+        let sum = 0;
+        for (let i = 0; i < panels; ++i) {
+            const start = south * radians + i * step;
+            sum += radius(start) + 4 * radius(start + step / 2) + radius(start + step);
+        }
+        return sum * step / 6;
+    }
     return [[sw, nw], [nw, ne]].map(([[lng, lat], [x, y]], i) => {
         const position = [(lng + x) / 2, (lat + y) / 2];
         if (demMeters) return {position, meters: demMeters[1 - i]};
-        const phi = position[1] * radians;
+        if (i === 0) return {position, meters: meridianLength(lat, y)};
+        const phi = lat * radians;
         const scale = Math.sqrt(1 - e2 * Math.sin(phi) ** 2);
-        const meters = lat === y ? Math.abs(x - lng) * radians * a * Math.cos(phi) / scale :
-            Math.abs(y - lat) * radians * a * (1 - e2) / scale ** 3;
+        const meters = Math.abs(x - lng) * radians * a * Math.cos(phi) / scale;
         return {position, meters};
     });
 }

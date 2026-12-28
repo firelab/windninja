@@ -48,6 +48,14 @@ test('box measurements follow parallels and meridians and label both units', () 
     assert.equal(distanceLabel(20), '<0.1 mi\n<0.1 km');
 });
 
+test('long meridian selections match the WGS84 inverse distance', () => {
+    const {domainCorners, domainMeasurements, distanceLabel} = viewer(['mapSetup']);
+    const [west] = domainMeasurements(domainCorners([0, 10, 1, 30]));
+    // geod +ellps=WGS84 -I with endpoints 10 0 30 0.
+    assert.ok(Math.abs(west.meters - 2214258.565) < 0.1);
+    assert.match(distanceLabel(west.meters), /2214\.3 km/);
+});
+
 test('DEM measurements follow the projected raster dimensions starting at NE', () => {
     const {domainMeasurements} = viewer(['mapSetup']);
     const corners = [[-114, 48], [-114.01, 47], [-115.01, 47], [-115, 48]];
