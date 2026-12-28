@@ -6,16 +6,7 @@ work=${2:?temporary directory required}
 source /opt/openfoam11/etc/bashrc
 set -euo pipefail
 [[ $WM_PROJECT_VERSION == 11 ]]
-export FOAM_USER_APPBIN="$work/bin" FOAM_USER_LIBBIN="$work/lib"
-export PATH="$FOAM_USER_APPBIN:$PATH"
-export LD_LIBRARY_PATH="$FOAM_USER_LIBBIN:$LD_LIBRARY_PATH"
-mkdir -p "$FOAM_USER_APPBIN" "$FOAM_USER_LIBBIN"
-cp -r src/ninjafoam/11 "$work/"
-(
-    cd "$work/11"
-    wmake -j 2 libso
-    wmake utility/applyInit
-)
+mkdir -p "$work"
 test -s "$FOAM_USER_LIBBIN/libWindNinja.so"
 test -x "$FOAM_USER_APPBIN/applyInit"
 

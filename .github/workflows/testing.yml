@@ -40,6 +40,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: scripts/${{ matrix.installer }}
+      - name: Test OpenFOAM Bash initialization
+        run: bash scripts/ci/test-openfoam-env.sh
       - name: Configure
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \

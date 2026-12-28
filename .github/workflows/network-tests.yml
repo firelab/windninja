@@ -17,13 +17,13 @@ jobs:
       - name: Install dependencies
         env:
           NINJA_GUI: 'OFF'
-          INSTALL_OPENFOAM: 'OFF'
+          NINJAFOAM: 'OFF'
         run: scripts/build_deps_ubuntu_2204.sh
       - name: Build CLI and integration tests
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DPHONE_HOME_QUERIES=OFF -DSKIP_GETDATE=ON \
             -DDISABLE_THREDDS_UPDATE=ON -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON \
-            -DNINJA_CLI=ON -DNINJA_GUI=OFF
+            -DNINJA_CLI=ON -DNINJA_GUI=OFF -DNINJAFOAM=OFF
           cmake --build build --parallel 4 --target WindNinja_cli test_main
       - name: Test live weather services
         env:

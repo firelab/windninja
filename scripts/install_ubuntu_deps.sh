@@ -43,45 +43,38 @@ if [[ $INSTALL_OPENFOAM == ON ]]; then
     # Older installers used add-apt-repository without a signed-by option.
     legacy=/etc/apt/sources.list.d/archive_uri-http_dl_openfoam_org_ubuntu-${VERSION_CODENAME}.list
     if [[ -f $legacy ]] && grep -q '^deb http://dl.openfoam.org/ubuntu ' "$legacy"; then
-        echo "Existing OpenFOAM source in $legacy conflicts with a scoped key." >&2
-        echo "Disable that source first or use INSTALL_OPENFOAM=OFF with an existing installation." >&2
-        exit 1
-    fi
-    if ! command -v wget >/dev/null || [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
-        "${as_root[@]}" apt-get update --error-on=any
-        "${as_root[@]}" apt-get install -y ca-certificates wget
-    fi
+        echo "Using the existing OpenFOAM repository in $legacy."
+    else
+        if ! command -v wget >/dev/null || [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
+            "${as_root[@]}" apt-get update --error-on=any
+            "${as_root[@]}" apt-get install -y ca-certificates wget
+        fi
 
-    key=$(mktemp)
-    trap 'rm -f "$key"' EXIT
-    wget -O "$key" https://dl.openfoam.org/gpg.key
-    grep -q '^-----BEGIN PGP PUBLIC KEY BLOCK-----' "$key"
-    "${as_root[@]}" install -m 0644 "$key" /usr/share/keyrings/openfoam.asc
-    echo "deb [signed-by=/usr/share/keyrings/openfoam.asc] http://dl.openfoam.org/ubuntu $VERSION_CODENAME main" |
-        "${as_root[@]}" install -m 0644 /dev/stdin /etc/apt/sources.list.d/openfoam.list
+        key=$(mktemp)
+        trap 'rm -f "$key"' EXIT
+        wget -O "$key" https://dl.openfoam.org/gpg.key
+        grep -q '^-----BEGIN PGP PUBLIC KEY BLOCK-----' "$key"
+        "${as_root[@]}" install -m 0644 "$key" /usr/share/keyrings/openfoam.asc
+        echo "deb [signed-by=/usr/share/keyrings/openfoam.asc] http://dl.openfoam.org/ubuntu $VERSION_CODENAME main" |
+            "${as_root[@]}" install -m 0644 /dev/stdin /etc/apt/sources.list.d/openfoam.list
+    fi
     packages+=(openfoam11)
 fi
 
 "${as_root[@]}" apt-get update --error-on=any
 "${as_root[@]}" apt-get install -y "${packages[@]}"
 
-if [[ $INSTALL_OPENFOAM == ON ]]; then
-    if [[ $SETUP_OPENFOAM_ENV == ON ]]; then
-        # Run the redirect as the invoking user, including when sudo launched the installer.
-        as_user=()
-        if (( EUID == 0 )) && [[ -n ${SUDO_USER:-} ]]; then
-            as_user=(sudo -H -u "$SUDO_USER" --)
-        fi
-        "${as_user[@]}" bash -eu <<'BASH'
-rc=$HOME/.bashrc
-if [[ -f $rc ]] && grep -Eiq '^[^#]*(source|[.])[[:space:]]+[^#]*openfoam[^#]*/etc/bashrc' "$rc"; then
-    echo "Keeping existing OpenFOAM setup in $rc."
-else
-    printf '\n# OpenFOAM 11\n[ -r /opt/openfoam11/etc/bashrc ] && source /opt/openfoam11/etc/bashrc\n' >> "$rc"
-    echo "Enabled OpenFOAM 11 in $rc for future Bash sessions."
-fi
-BASH
+if [[ $NINJAFOAM == ON || $INSTALL_OPENFOAM == ON ]]; then
+    # Keep OpenFOAM outputs and shell configuration owned by the invoking user.
+    scripts=$(dirname "$0")
+    as_user=()
+    if (( EUID == 0 )) && [[ -n ${SUDO_USER:-} ]]; then
+        as_user=(sudo -H -u "$SUDO_USER" --)
     fi
+    if [[ $NINJAFOAM == ON ]]; then
+        "${as_user[@]}" bash "$scripts/build_openfoam11.sh"
+    fi
+    "${as_user[@]}" bash "$scripts/setup_openfoam_env.sh" "$SETUP_OPENFOAM_ENV"
     echo "To enable OpenFOAM 11 in the current shell, run:"
     echo "source /opt/openfoam11/etc/bashrc"
 fi
