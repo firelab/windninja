@@ -1,0 +1,53 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  14
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    object      momentumTransport;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+simulationType RAS;
+
+RAS
+{
+    //model           kEpsilon;
+    model           RNGkEpsilon;
+
+    turbulence      on;
+    // Approximate the uncapped v11 RNG k-epsilon model. The v14 default
+    // limits turbulent viscosity to 1e5 times molecular viscosity.
+    nutMaxCoeff     1e15;
+
+    printCoeffs     on;
+
+    kEpsilonCoeffs
+    {
+        Cmu          0.09;
+        C1           1.44;
+        C2           1.92;
+        C3           0;
+        sigmak       1;
+        sigmaEps     1.3;
+    }
+
+    RNGkEpsilonCoeffs
+    {
+         Cmu         0.085;
+         C1          0.92;
+         C2          1.68;
+         C3          0;
+         sigmak      0.7179;
+         sigmaEps    0.7179;
+         eta0        4.38;
+         beta        0.012;
+    }
+}
+
+// ************************************************************************* //
