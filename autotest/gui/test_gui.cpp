@@ -1,4 +1,5 @@
 #include "appState.h"
+#include "demFootprint.h"
 #include "mapBridge.h"
 #include "pointInitializationInput.h"
 #include "weatherModelInput.h"
@@ -147,6 +148,20 @@ private slots:
     QCOMPARE(map.setup()["box"].toList(), QVariantList({-115., 45., -110., 49.}));
     QVERIFY(!map.setup()["drawing"].toBool());
     QVERIFY(map.setup()["editable"].toBool());
+  }
+
+  void demFootprintMeasurements() {
+    double rotated[] = {100, 8, 6, 200, 6, -8};
+    const auto grid = demFootprint(rotated, 1000, 500, 1);
+    QCOMPARE(grid.sizeMeters, QSizeF(10000, 5000));
+    QCOMPARE(grid.areaSquareMeters, 50000000.0);
+    const std::array<double, 8> expected{8100, 6200, 11100, 2200, 3100, -3800, 100, 200};
+    QVERIFY(grid.corners == expected);
+
+    double skewed[] = {0, 4, 3, 0, 0, -4};
+    const auto feet = demFootprint(skewed, 10, 20, 0.3048);
+    QCOMPARE(feet.sizeMeters, QSizeF(12.192, 30.48));
+    QCOMPARE(feet.areaSquareMeters, 3200 * 0.3048 * 0.3048);
   }
 
   void demPreview() {

@@ -28,6 +28,8 @@
  *****************************************************************************/
 
 #include "surfaceInput.h"
+#include "demFootprint.h"
+#include <algorithm>
 
 SurfaceInput::SurfaceInput(Ui::MainWindow *ui,
                                    MapBridge *mapBridge,
@@ -1056,7 +1058,6 @@ bool SurfaceInput::loadDemMetadata(const QString demFilePath)
     QString tmp_demFileType;
     int tmp_GDALXSize, tmp_GDALYSize;
     double tmp_GDALCellSize, tmp_GDALMaxValue, tmp_GDALMinValue;
-    double tmp_DEMCorners[8];
     double metersPerUnit;
 
     CPLSetConfigOption( "GDAL_PAM_ENABLED", "OFF" );
@@ -1150,14 +1151,21 @@ bool SurfaceInput::loadDemMetadata(const QString demFilePath)
         return false;
     }
 
-    // get dem corners
-    //if(!GDALGetCorners(poInputDS, tmp_DEMCorners))  // this actually returns 0 when success, rather than 1, so strange
-    if(GDALGetCorners(poInputDS, tmp_DEMCorners))
+    if (poInputDS->GetGeoTransform(adfGeoTransform) != CE_None)
     {
-        qCritical() << "ERROR: Cannot get the corners of the dem file, cannot use.";
-        comMessageHandler("ERROR: Cannot get the corners of the dem file, cannot use.", this);
-        GDALClose((GDALDatasetH)poInputDS);
+        comMessageHandler("ERROR: Cannot read the DEM geotransform.", this);
+        GDALClose(poInputDS);
         return false;
+    }
+    auto footprint = demFootprint(adfGeoTransform, tmp_GDALXSize, tmp_GDALYSize, metersPerUnit);
+    for (size_t i = 0; i < footprint.corners.size(); i += 2)
+    {
+        if (!GDALPointToLatLon(footprint.corners[i], footprint.corners[i + 1], poInputDS, "WGS84"))
+        {
+            comMessageHandler("ERROR: Cannot transform the DEM corners to WGS84.", this);
+            GDALClose(poInputDS);
+            return false;
+        }
     }
 
     // get center of the dem
@@ -1178,24 +1186,14 @@ bool SurfaceInput::loadDemMetadata(const QString demFilePath)
         ui->timeZoneComboBox->setCurrentIndex(index);
     }
 
-    // get the geo-transform, get the cell size, check the dem has square cell size
-    if(poInputDS->GetGeoTransform(adfGeoTransform) == CE_None)
+    if (std::abs(adfGeoTransform[1]) != std::abs(adfGeoTransform[5]))
     {
-        double c1, c2;
-        c1 = adfGeoTransform[1];
-        c2 = adfGeoTransform[5];
-        if(abs(c1) == abs(c2))
-        {
-            tmp_GDALCellSize = abs(c1);
-        }
-        else
-        {
-            qCritical() << "ERROR: The dem file has non-square cell size, cannot use.";
-            comMessageHandler("ERROR: The dem file has non-square cell size, cannot use.", this);
-            GDALClose((GDALDatasetH)poInputDS);
-            return false;
-        }
+        qCritical() << "ERROR: The dem file has non-square cell size, cannot use.";
+        comMessageHandler("ERROR: The dem file has non-square cell size, cannot use.", this);
+        GDALClose(poInputDS);
+        return false;
     }
+    tmp_GDALCellSize = std::abs(adfGeoTransform[1]);
 
     // get min/max values
     GDALRasterBand* band = poInputDS->GetRasterBand(1);
@@ -1218,9 +1216,8 @@ bool SurfaceInput::loadDemMetadata(const QString demFilePath)
     GDALXSize = tmp_GDALXSize;
     GDALYSize = tmp_GDALYSize;
     GDALCellSize = tmp_GDALCellSize;
-    const double cellMeters = GDALCellSize * metersPerUnit;
-    demSizeMeters = QSizeF(GDALXSize * cellMeters, GDALYSize * cellMeters);
-    const double area = demSizeMeters.width() * demSizeMeters.height();
+    demSizeMeters = footprint.sizeMeters;
+    const double area = footprint.areaSquareMeters;
     const auto formatArea = [](double value) {
         if (value > 0 && value < 0.05)
             return QStringLiteral("<") + QLocale().toString(0.1, 'f', 1);
@@ -1232,14 +1229,7 @@ bool SurfaceInput::loadDemMetadata(const QString demFilePath)
     ui->domainAreaLabel->show();
     GDALMaxValue = tmp_GDALMaxValue;
     GDALMinValue = tmp_GDALMinValue;
-    DEMCorners[0] = tmp_DEMCorners[0];
-    DEMCorners[1] = tmp_DEMCorners[1];
-    DEMCorners[2] = tmp_DEMCorners[2];
-    DEMCorners[3] = tmp_DEMCorners[3];
-    DEMCorners[4] = tmp_DEMCorners[4];
-    DEMCorners[5] = tmp_DEMCorners[5];
-    DEMCorners[6] = tmp_DEMCorners[6];
-    DEMCorners[7] = tmp_DEMCorners[7];
+    std::copy(footprint.corners.begin(), footprint.corners.end(), DEMCorners);
 
     emit writeToConsoleSignal("Metadata loaded from dem file successfully.", Qt::darkGreen);
 
