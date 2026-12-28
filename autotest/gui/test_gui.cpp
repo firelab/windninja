@@ -1,4 +1,5 @@
 #include "appState.h"
+#include "demFootprint.h"
 #include "mapBridge.h"
 #include "pointInitializationInput.h"
 #include "weatherModelInput.h"
@@ -149,6 +150,20 @@ private slots:
     QVERIFY(map.setup()["editable"].toBool());
   }
 
+  void demFootprintMeasurements() {
+    double rotated[] = {100, 8, 6, 200, 6, -8};
+    const auto grid = demFootprint(rotated, 1000, 500, 1);
+    QCOMPARE(grid.sizeMeters, QSizeF(10000, 5000));
+    QCOMPARE(grid.areaSquareMeters, 50000000.0);
+    const std::array<double, 8> expected{8100, 6200, 11100, 2200, 3100, -3800, 100, 200};
+    QVERIFY(grid.corners == expected);
+
+    double skewed[] = {0, 4, 3, 0, 0, -4};
+    const auto feet = demFootprint(skewed, 10, 20, 0.3048);
+    QCOMPARE(feet.sizeMeters, QSizeF(12.192, 30.48));
+    QCOMPARE(feet.areaSquareMeters, 3200 * 0.3048 * 0.3048);
+  }
+
   void demPreview() {
     MapBridge map;
     QSignalSpy images(&map, &MapBridge::demReady);
@@ -268,7 +283,8 @@ private slots:
     QVERIFY(ui.stationSource->isEnabled());
     QVERIFY(!ui.selectMapStations->isEnabled());
     const double corners[] = {-115, 49, -110, 49, -110, 45, -115, 45};
-    bridge.setDemCorners(corners);
+    bridge.setDemCorners(corners, QSizeF(3000, 2000));
+    QCOMPARE(bridge.setup()["demMeters"].toList(), QVariantList({3000.0, 2000.0}));
     point.resetDomain();
     ui.selectMapStations->click();
     QVERIFY(bridge.stationSetup()["active"].toBool());

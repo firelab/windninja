@@ -190,6 +190,7 @@ void DomainAverageInput::setupDomainAverageTableWidgets()
         speedSpins[row] = new NoWheelDoubleSpinBox(table);
         speedSpins[row]->setRange(0.0, 500.0);
         speedSpins[row]->setDecimals(2);
+        speedSpins[row]->setSpecialValueText(speedSpins[row]->locale().toString(0.0, 'f', 1));
         speedSpins[row]->setProperty("defaultValue", 0.0);
         speedSpins[row]->setValue(speedSpins[row]->property("defaultValue").toDouble());
         speedSpins[row]->setFocusPolicy(Qt::StrongFocus);

@@ -178,10 +178,14 @@ void setupAppearance(Ui::MainWindow *ui, MapBridge *bridge)
     const auto navigationFont = largerFont(ui->treeWidget->font());
     ui->treeWidget->setFont(navigationFont);
     ui->consoleTextEdit->setFont(largerFont(ui->consoleTextEdit->font()));
-    const auto fontSize = navigationFont.pointSizeF() > 0
-                              ? QStringLiteral("%1pt").arg(navigationFont.pointSizeF())
-                              : QStringLiteral("%1px").arg(navigationFont.pixelSize());
-    ui->inputsStackedWidget->setStyleSheet(QStringLiteral("QWidget { font-size: %1; }").arg(fontSize));
+    const auto fontSize = [](const QFont &font) {
+        return font.pointSizeF() > 0 ? QStringLiteral("%1pt").arg(font.pointSizeF())
+                                     : QStringLiteral("%1px").arg(font.pixelSize());
+    };
+    ui->inputsStackedWidget->setStyleSheet(
+        QStringLiteral("QWidget { font-size: %1; } "
+                       "QLabel#domainAreaLabel { font-size: %2; font-weight: normal; }")
+            .arg(fontSize(navigationFont), fontSize(ui->inputsStackedWidget->font())));
 
     auto heading = navigationFont;
     heading.setBold(true);

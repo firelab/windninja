@@ -28,12 +28,14 @@
  *****************************************************************************/
 
 #include "mainWindow.h"
+#include <QPainter>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
     ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
+    setContentsMargins(1, 1, 1, 1);
     resize(1200, 700);
     ui->treeWidget->expandAll();
 
@@ -61,6 +63,8 @@ MainWindow::MainWindow(QWidget *parent)
     auto *mapLayout = new QVBoxLayout(ui->mapPanelWidget);
     mapLayout->setContentsMargins(0, 0, 0, 0);
     mapLayout->addWidget(webEngineView);
+    ui->MapSplitter->setStretchFactor(0, 1);
+    ui->MapSplitter->setSizes({480, 720});
     menuBar = new MenuBar(ui, mapBridge, this);
     surfaceInput = new SurfaceInput(ui, mapBridge, this);
     domainAverageInput = new DomainAverageInput(ui, this);
@@ -1372,6 +1376,28 @@ void MainWindow::readSettings()
     }
 
     writeToConsole("Settings read successfully.", Qt::darkGreen);
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange)
+    {
+        const int margin = isMaximized() || isFullScreen() ? 0 : 1;
+        setContentsMargins(margin, margin, margin, margin);
+    }
+}
+
+void MainWindow::paintEvent(QPaintEvent *event)
+{
+    QMainWindow::paintEvent(event);
+    if (isMaximized() || isFullScreen())
+        return;
+
+    const bool dark = palette().window().color().lightness() < 128;
+    QPainter painter(this);
+    painter.setPen(dark ? QColor(176, 176, 176) : QColor(128, 128, 128));
+    painter.drawRect(rect().adjusted(0, 0, -1, -1));
 }
 
 void MainWindow::showEvent(QShowEvent *event)
