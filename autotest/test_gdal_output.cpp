@@ -38,6 +38,8 @@ struct WindVectors
     AsciiGrid<double> speed{10, 10, 500000, 5000000, 10, -9999, 5.0};
     AsciiGrid<double> direction{10, 10, 500000, 5000000, 10, -9999, 270.0};
 
+    const std::string directory = CPLGenerateTempFilename("wind_vectors");
+
     WindVectors()
     {
         GDALAllRegister();
@@ -48,10 +50,18 @@ struct WindVectors
         speed.set_prjString(wkt);
         direction.set_prjString(wkt);
         CPLFree(wkt);
+        BOOST_REQUIRE_EQUAL(VSIMkdir(directory.c_str(), 0700), 0);
     }
 
-    void checkOutput(const char *driver, const char *path, bool arrows = true)
+    ~WindVectors()
     {
+        VSIRmdirRecursive(directory.c_str());
+    }
+
+    void checkOutput(const char *driver, const char *filename, bool arrows = true)
+    {
+        const std::string output = directory + "/" + filename;
+        const char *path = output.c_str();
         const int flags = NINJA_OUTPUT_VECTOR | (arrows ? NINJA_OUTPUT_ARROWS : 0);
         BOOST_REQUIRE_EQUAL(NinjaGDALVectorOutput(driver, path, flags, speed, direction, nullptr), 0);
         GDALDatasetUniquePtr dataset(static_cast<GDALDataset *>(
@@ -83,6 +93,18 @@ BOOST_FIXTURE_TEST_SUITE(gdal_output, WindVectors)
 BOOST_AUTO_TEST_CASE(shapefile)
 {
     checkOutput("ESRI Shapefile", "test.shp", false);
+}
+
+BOOST_AUTO_TEST_CASE(create_failure)
+{
+    const std::string path = directory + "/blocked";
+    VSILFILE *file = VSIFOpenL(path.c_str(), "wb");
+    BOOST_REQUIRE(file);
+    BOOST_REQUIRE_EQUAL(VSIFCloseL(file), 0);
+    CPLErrorHandlerPusher quiet(CPLQuietErrorHandler);
+    BOOST_CHECK_NE(NinjaGDALVectorOutput("ESRI Shapefile", path.c_str(), NINJA_OUTPUT_VECTOR,
+                                         speed, direction, nullptr),
+                   0);
 }
 
 BOOST_AUTO_TEST_CASE(write_arrow)

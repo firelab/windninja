@@ -148,7 +148,7 @@ set_tests_properties(test_input_points_mackay test_srtm_gdal test_gdal_fetch_us_
     PROPERTIES ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
 
 if(NINJA_GDAL_OUTPUT AND NOT WIN32)
-    foreach(case IN ITEMS shapefile write_arrow arrow_west kml kmz kmz_color)
+    foreach(case IN ITEMS shapefile create_failure write_arrow arrow_west kml kmz kmz_color)
         # KMZ exports write a fixed legend.bmp in the working directory.
         set(output_dir "${CMAKE_CURRENT_BINARY_DIR}/gdal_output/${case}")
         file(MAKE_DIRECTORY "${output_dir}")
