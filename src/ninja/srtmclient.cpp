@@ -29,6 +29,7 @@
 
 #include "srtmclient.h"
 #include "sensitive_http.h"
+#include "gdal_priv.h"
 
 SRTMClient::SRTMClient() : SurfaceFetch()
 {
@@ -166,15 +167,25 @@ SURF_FETCH_E SRTMClient::FetchBoundingBox( double *bbox, double resolution,
     }
 
     //make a temporary file to hold the result of the HTTP request (in lat/lon coordinates)
-    CPLDebug("SRTM_CLIENT", "Writing temporary file to: %s", CPLFormFilename(CPLGetPath(filename), "NINJA_SRTM", ".tif"));
+    const std::string stem = CPLGetFilename(CPLGenerateTempFilename("NINJA_SRTM"));
+    const std::string download = CPLFormFilename(CPLGetPath(filename), stem.c_str(), "tif");
+    CPLDebug("SRTM_CLIENT", "Writing temporary file to: %s", download.c_str());
     VSILFILE *fout;
-    fout = VSIFOpenL( CPLFormFilename(CPLGetPath(filename), "NINJA_SRTM", ".tif"), "wb" );
+    fout = VSIFOpenL(download.c_str(), "wb");
     if( !fout )
     {
         CPLError(CE_Failure, CPLE_AppDefined, "Failed to create temporary srtm file for writing, download failed.");
         CPLHTTPDestroyResult( psResult );
         return SURF_FETCH_E_IO_ERR;
     }
+    struct RemoveDownload
+    {
+        const std::string &path;
+        ~RemoveDownload()
+        {
+            VSIUnlink(path.c_str());
+        }
+    } cleanup{download};
     VSIFWriteL( psResult->pabyData, psResult->nDataLen, 1, fout );
     VSIFCloseL( fout );
     CPLHTTPDestroyResult( psResult );
@@ -191,9 +202,8 @@ SURF_FETCH_E SRTMClient::FetchBoundingBox( double *bbox, double resolution,
 
     GDALDriverH hDriver;
     GDALDatasetH hDstDS;
-    GDALDatasetH hSrcDS;
-
-    hSrcDS = GDALOpen(CPLFormFilename(CPLGetPath(filename), "NINJA_SRTM", ".tif"), GA_ReadOnly);
+    GDALDatasetUniquePtr source(static_cast<GDALDataset *>(GDALOpen(download.c_str(), GA_ReadOnly)));
+    GDALDatasetH hSrcDS = source.get();
     if(hSrcDS == NULL)
     {
         CPLError(CE_Failure, CPLE_AppDefined, "Failed to open downloaded image for warp, download failed.");
@@ -311,7 +321,6 @@ SURF_FETCH_E SRTMClient::FetchBoundingBox( double *bbox, double resolution,
         CPLError(CE_Failure, CPLE_AppDefined, "Could not warp image, download failed.");
         CPLFree((void*)pszDstWKT);
         GDALClose(hDstDS);
-        GDALClose(hSrcDS);
         return SURF_FETCH_E_WARPER_ERR;
     }
 
@@ -343,9 +352,6 @@ SURF_FETCH_E SRTMClient::FetchBoundingBox( double *bbox, double resolution,
     CPLFree((void*)pszDstWKT);
 
     GDALClose(hDstDS);
-    GDALClose(hSrcDS);
-
-    VSIUnlink(CPLFormFilename(CPLGetPath(filename), "NINJA_SRTM", ".tif"));
 
     CPLSetConfigOption("GTIFF_DIRECT_IO", "NO");
     CPLSetConfigOption("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", NULL);

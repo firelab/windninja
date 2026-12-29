@@ -29,6 +29,7 @@
 #ifdef WITH_LCP_CLIENT
 
 #include <string>
+#include "gdal_priv.h"
 
 #include "landfireclient.h"
 #include "landfire_priority.h"
@@ -50,41 +51,30 @@ struct LandfireTestData
     {
         GDALAllRegister();
         OGRRegisterAll();
-        const char *pszBase = CPLGenerateTempFilename( "LANDFIRE_TEST" );
-        osLcpFile = CPLString( pszBase ) + ".lcp";
-        osPrjFile = CPLString( pszBase ) + ".prj";
-        CPLSetConfigOption( "LCP_DOWNLOAD_WAIT", "10" );
+        osLcpFile = CPLString(CPLGenerateTempFilename("LANDFIRE_TEST")) + ".tif";
+        CPLSetConfigOption("LCP_DOWNLOAD_WAIT", "10");
     }
+
     ~LandfireTestData()
     {
-        if( CPLCheckForFile( (char*)osLcpFile.c_str(), NULL ) )
-        {
-            VSIUnlink( osLcpFile.c_str() );
-        }
-        if( CPLCheckForFile( (char*)osPrjFile.c_str(), NULL ) )
-        {
-            VSIUnlink( osPrjFile.c_str() );
-        }
+        VSIUnlink(osLcpFile.c_str());
     }
+
+    void checkDownload()
+    {
+        BOOST_REQUIRE_EQUAL(lfcFetcher.FetchBoundingBox(adfBbox, 0.0, osLcpFile.c_str(), nullptr), 0);
+        const char *drivers[] = {"GTiff", nullptr};
+        const char *options[] = {"GEOREF_SOURCES=INTERNAL", nullptr};
+        GDALDatasetUniquePtr raster(static_cast<GDALDataset *>(
+            GDALOpenEx(osLcpFile.c_str(), GDAL_OF_RASTER, drivers, options, nullptr)));
+        BOOST_REQUIRE(raster);
+        BOOST_CHECK(!EQUAL(raster->GetProjectionRef(), ""));
+    }
+
     double adfBbox[4];
     CPLString osLcpFile;
-    CPLString osPrjFile;
     LandfireClient lfcFetcher;
 };
-
-static int CheckPrj( const char *pszLcpFile )
-{
-    int rc = 0;
-    GDALDatasetH hDS;
-    hDS = GDALOpen( pszLcpFile, GA_ReadOnly );
-    if( hDS == NULL )
-        return 1;
-    const char *pszPrj = GDALGetProjectionRef( hDS );
-    if( pszPrj == NULL || EQUAL( pszPrj, "" ) )
-        rc = 1;
-    GDALClose( hDS );
-    return rc;
-}
 
 BOOST_FIXTURE_TEST_SUITE( landfireclient, LandfireTestData )
 
@@ -109,11 +99,7 @@ BOOST_AUTO_TEST_CASE( mackay )
     adfBbox[2] =   43.7832152227745;
     adfBbox[3] = -113.749693430469;
 
-    int rc = lfcFetcher.FetchBoundingBox( adfBbox, 0.0, osLcpFile.c_str() , NULL );
-    BOOST_CHECK( CPLCheckForFile( (char*)osLcpFile.c_str(), NULL ) == TRUE );
-    BOOST_CHECK( CPLCheckForFile( (char*)osPrjFile.c_str(), NULL ) == TRUE );
-    BOOST_CHECK( rc == 0 );
-    BOOST_CHECK( CheckPrj( osLcpFile.c_str() ) == 0 );
+    checkDownload();
 }
 
 BOOST_AUTO_TEST_CASE( alaska )
@@ -124,11 +110,7 @@ BOOST_AUTO_TEST_CASE( alaska )
     adfBbox[2] = 63.78351;
     adfBbox[3] = -146.769276;
 
-    int rc = lfcFetcher.FetchBoundingBox( adfBbox, 0.0, osLcpFile.c_str() , NULL );
-    BOOST_CHECK( CPLCheckForFile( (char*)osLcpFile.c_str(), NULL ) == TRUE );
-    BOOST_CHECK( CPLCheckForFile( (char*)osPrjFile.c_str(), NULL ) == TRUE );
-    BOOST_CHECK( rc == 0 );
-    BOOST_CHECK( CheckPrj( osLcpFile.c_str() ) == 0 );
+    checkDownload();
 }
 
 BOOST_AUTO_TEST_CASE( alaska_bad_geom )
@@ -139,11 +121,7 @@ BOOST_AUTO_TEST_CASE( alaska_bad_geom )
     adfBbox[2] = 67.17;
     adfBbox[3] = -149.99;
 
-    int rc = lfcFetcher.FetchBoundingBox( adfBbox, 0.0, osLcpFile.c_str() , NULL );
-    BOOST_CHECK( CPLCheckForFile( (char*)osLcpFile.c_str(), NULL ) == TRUE );
-    BOOST_CHECK( CPLCheckForFile( (char*)osPrjFile.c_str(), NULL ) == TRUE );
-    BOOST_CHECK( rc == 0 );
-    BOOST_CHECK( CheckPrj( osLcpFile.c_str() ) == 0 );
+    checkDownload();
 }
 
 BOOST_AUTO_TEST_CASE( alaska_out )
@@ -157,7 +135,7 @@ BOOST_AUTO_TEST_CASE( alaska_out )
     CPLPushErrorHandler( CPLQuietErrorHandler );
     int rc = lfcFetcher.FetchBoundingBox( adfBbox, 0.0, osLcpFile.c_str() , NULL );
     CPLPopErrorHandler();
-    BOOST_CHECK( rc == SURF_FETCH_E_BAD_INPUT );
+    BOOST_CHECK_EQUAL(rc, SURF_FETCH_E_BOUNDS_ERR);
 }
 
 BOOST_AUTO_TEST_CASE( hawaii )
@@ -168,11 +146,7 @@ BOOST_AUTO_TEST_CASE( hawaii )
     adfBbox[2] =  19.7345;
     adfBbox[3] = -155.400;
 
-    int rc = lfcFetcher.FetchBoundingBox( adfBbox, 0.0, osLcpFile.c_str() , NULL );
-    BOOST_CHECK( CPLCheckForFile( (char*)osLcpFile.c_str(), NULL ) == TRUE );
-    BOOST_CHECK( CPLCheckForFile( (char*)osPrjFile.c_str(), NULL ) == TRUE );
-    BOOST_CHECK( rc == 0 );
-    BOOST_CHECK( CheckPrj( osLcpFile.c_str() ) == 0 );
+    checkDownload();
 }
 
 BOOST_AUTO_TEST_CASE( unzip )

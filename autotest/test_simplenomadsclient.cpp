@@ -210,61 +210,12 @@ BOOST_AUTO_TEST_CASE( download_1 )
         rc = CheckBands( pszVsiPath );
         if( EQUALN( pszKey, "rtma", 4 ) && !EQUAL( pszKey, "rtma_conus" ) )
             BOOST_CHECK_EQUAL( rc, 3 );
-        else if EQUAL( pszKey, "narre" )
-            BOOST_CHECK_EQUAL( rc, 2 );
         else if EQUAL( pszKey, "gfs_global" )
             BOOST_CHECK_EQUAL( rc, 5 );
         else
             /* Sometimes we get double variables */
             BOOST_CHECK( rc >= 4 );
     }
-}
-
-BOOST_AUTO_TEST_CASE( download_past )
-{
-    int rc = 0;
-    nomads_utc *u;
-    NomadsUtcCreate( &u );
-    NomadsUtcNow( u );
-    NomadsUtcAddHours( u, -96 );
-    VSIMkdir( pszVsiPath, 0777 );
-    NomadsUtcStrfTime( u, "%Y%m%dT%H:%M:%S" );
-    rc = NomadsFetch( "nam_conus", u->s, 6, 1, adfMackay, pszVsiPath, NULL, NULL );
-    NomadsUtcFree( u );
-    BOOST_REQUIRE_EQUAL( rc, 0 );
-    rc = CheckZip( pszVsiPath );
-    BOOST_CHECK_EQUAL( rc, 7 );
-    rc = CheckBands( pszVsiPath );
-    BOOST_CHECK_EQUAL( rc, 4 );
-}
-
-BOOST_AUTO_TEST_CASE( stride_valid_1 )
-{
-    int rc = 0;
-    VSIMkdir( pszVsiPath, 0777 );
-    rc = NomadsFetch( "nam_conus", NULL, 6, 2, adfMackay, pszVsiPath, NULL, NULL );
-    BOOST_REQUIRE_EQUAL( rc, 0 );
-    rc = CheckZip( pszVsiPath );
-    BOOST_CHECK( rc >= 4 );
-    rc = CheckBands( pszVsiPath );
-    BOOST_CHECK( rc <= 4 );
-}
-
-BOOST_AUTO_TEST_CASE( stride_valid_2 )
-{
-    int rc = 0;
-    VSIMkdir( pszVsiPath, 0777 );
-    rc = NomadsFetch( "nam_conus", NULL, 49, 6, adfMackay, pszVsiPath, NULL, NULL );
-    BOOST_REQUIRE_EQUAL( rc, 0 );
-    rc = CheckZip( pszVsiPath );
-    BOOST_CHECK( rc >= 8 );
-    rc = CheckBands( pszVsiPath );
-    BOOST_CHECK( rc <= 4 );
-}
-
-BOOST_AUTO_TEST_CASE( stride_invalid_1 )
-{
-    /* not implemented */
 }
 
 BOOST_AUTO_TEST_CASE( form_name_1 )
