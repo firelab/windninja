@@ -28,6 +28,7 @@
  *****************************************************************************/
 
 #include "mainWindow.h"
+#include <QCloseEvent>
 #include <QPainter>
 
 MainWindow::MainWindow(QWidget *parent)
@@ -1407,6 +1408,22 @@ void MainWindow::showEvent(QShowEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if(!mapSaved)
+    {
+        event->ignore();
+        if(!closingMap)
+        {
+            closingMap = true;
+            setEnabled(false);
+            const auto finishClose = [this] {
+                mapSaved = true;
+                close();
+            };
+            connect(mapBridge, &MapBridge::preferencesFinished, this, finishClose, Qt::QueuedConnection);
+            mapBridge->finishPreferences(webEngineView->page());
+        }
+        return;
+    }
     writeSettings();
     QMainWindow::closeEvent(event);
 }

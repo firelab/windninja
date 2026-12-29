@@ -179,6 +179,7 @@ function setupFireLayers(map, popup) {
             }
         }
         toggle.addEventListener('change', schedule);
+        if (toggle.checked) schedule();
         map.on('moveend', schedule);
         document.addEventListener('visibilitychange', schedule);
         const interval = setInterval(() => { if (toggle.checked) schedule(); }, 15 * 60 * 1000);

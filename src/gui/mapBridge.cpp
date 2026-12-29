@@ -37,6 +37,9 @@
 #include <cpl_string.h>
 #include <QFileInfo>
 #include <QDateTime>
+#include <QPointer>
+#include <QWebEnginePage>
+#include <QSettings>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <cpl_vsi.h>
@@ -256,4 +259,53 @@ void MapBridge::requestDem()
         watcher->deleteLater();
     });
     watcher->setFuture(QtConcurrent::run(renderDem, demPath));
+}
+
+MapBridge::MapBridge(QObject *parent)
+    : QObject(parent)
+{
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "Firelab", "WindNinja");
+    mapPreferences = QJsonDocument::fromJson(settings.value("map/v1").toByteArray()).object().toVariantMap();
+    preferenceTimer.setSingleShot(true);
+    connect(&preferenceTimer, &QTimer::timeout, this, &MapBridge::flushPreferences);
+}
+
+void MapBridge::savePreferences(const QVariantMap &values)
+{
+    if(preferencesFinishedSaving)
+        return;
+    mapPreferences = values;
+    preferencesDirty = true;
+    preferenceTimer.start(250);
+}
+
+void MapBridge::flushPreferences()
+{
+    if(!preferencesDirty)
+        return;
+    preferenceTimer.stop();
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "Firelab", "WindNinja");
+    settings.setValue("map/v1", QJsonDocument(QJsonObject::fromVariantMap(mapPreferences)).toJson(QJsonDocument::Compact));
+    settings.sync();
+    if(settings.status() != QSettings::NoError)
+        qWarning("Could not save map preferences");
+    else
+        preferencesDirty = false;
+}
+
+void MapBridge::finishPreferences(QWebEnginePage *page)
+{
+    // A final renderer snapshot includes changes still in transit over WebChannel.
+    const auto finish = [self = QPointer<MapBridge>(this)](const QVariant &result) {
+        if(!self || self->preferencesFinishedSaving)
+            return;
+        const auto snapshot = result.toMap();
+        if(!snapshot.isEmpty())
+            self->savePreferences(snapshot);
+        self->preferencesFinishedSaving = true;
+        self->flushPreferences();
+        emit self->preferencesFinished();
+    };
+    QTimer::singleShot(1000, this, [finish] { finish({}); });
+    page->runJavaScript(QStringLiteral("window.mapPreferenceSnapshot?.()"), finish);
 }
