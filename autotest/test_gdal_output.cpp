@@ -25,94 +25,96 @@
  *
  *****************************************************************************/
 
-#ifdef NINJA_GDAL_OUTPUT
-#ifndef WIN32
+#if defined(NINJA_GDAL_OUTPUT) && !defined(WIN32)
 #include "ninja_conv.h"
-
-#include <boost/test/unit_test.hpp>
-
 #include "gdal_output.h"
+#include <boost/test/unit_test.hpp>
+#include <ogrsf_frmts.h>
 
-BOOST_AUTO_TEST_SUITE(gdal_output)
+namespace
+{
+struct WindVectors
+{
+    AsciiGrid<double> speed{10, 10, 500000, 5000000, 10, -9999, 5.0};
+    AsciiGrid<double> direction{10, 10, 500000, 5000000, 10, -9999, 270.0};
 
-BOOST_AUTO_TEST_CASE(shapefile) {
-  GDALAllRegister();
-  int rc = 0;
-  AsciiGrid<double> spd(10, 10, 0, 0, 10, -9999);
-  AsciiGrid<double> dir(spd);
-  rc = NinjaGDALVectorOutput("ESRI Shapefile", "test.shp", NINJA_OUTPUT_VECTOR, spd,
-                             dir, 0);
-  BOOST_REQUIRE(rc == 0);
-}
-
-BOOST_AUTO_TEST_CASE(write_arrow) {
-  GDALAllRegister();
-  int rc = 0;
-  AsciiGrid<double> spd(10, 10, 0, 0, 10, -9999);
-  AsciiGrid<double> dir(spd);
-  for (int i = 0; i < dir.get_nRows(); i++) {
-    for (int j = 0; j < dir.get_nCols(); j++) {
-      dir.set_cellValue(i, j, i * j % 360);
+    WindVectors()
+    {
+        GDALAllRegister();
+        OGRSpatialReference utm;
+        BOOST_REQUIRE_EQUAL(utm.importFromEPSG(32612), OGRERR_NONE);
+        char *wkt = nullptr;
+        BOOST_REQUIRE_EQUAL(utm.exportToWkt(&wkt), OGRERR_NONE);
+        speed.set_prjString(wkt);
+        direction.set_prjString(wkt);
+        CPLFree(wkt);
     }
-  }
-  rc = NinjaGDALVectorOutput("ESRI Shapefile", "arrow.shp",
-                             NINJA_OUTPUT_VECTOR | NINJA_OUTPUT_ARROWS, spd, dir, 0);
-  BOOST_REQUIRE(rc == 0);
-}
 
-BOOST_AUTO_TEST_CASE(arrow_west) {
-  GDALAllRegister();
-  int rc = 0;
-  AsciiGrid<double> spd(10, 10, 0, 0, 10, -9999);
-  AsciiGrid<double> dir(spd);
-  for (int i = 0; i < dir.get_nRows(); i++) {
-    for (int j = 0; j < dir.get_nCols(); j++) {
-      dir.set_cellValue(i, j, 270);
+    void checkOutput(const char *driver, const char *path, bool arrows = true)
+    {
+        const int flags = NINJA_OUTPUT_VECTOR | (arrows ? NINJA_OUTPUT_ARROWS : 0);
+        BOOST_REQUIRE_EQUAL(NinjaGDALVectorOutput(driver, path, flags, speed, direction, nullptr), 0);
+        GDALDatasetUniquePtr dataset(static_cast<GDALDataset *>(
+            GDALOpenEx(path, GDAL_OF_VECTOR, nullptr, nullptr, nullptr)));
+        BOOST_REQUIRE(dataset);
+        auto *layer = dataset->GetLayer(0);
+        BOOST_REQUIRE(layer);
+        BOOST_CHECK_EQUAL(layer->GetFeatureCount(), speed.get_nRows() * speed.get_nCols());
+        if(EQUAL(driver, "LIBKML"))
+        {
+            OGREnvelope bounds;
+            BOOST_REQUIRE_EQUAL(layer->GetExtent(&bounds), OGRERR_NONE);
+            // The grid starts on the central meridian of UTM zone 12N.
+            BOOST_CHECK(bounds.MinX > -111.01 && bounds.MaxX < -110.99);
+            BOOST_CHECK(bounds.MinY > 45.15 && bounds.MaxY < 45.16);
+        }
+        if(EQUAL(CPLGetExtension(path), "kmz"))
+        {
+            VSIStatBufL info;
+            BOOST_REQUIRE_EQUAL(VSIStatL(CPLSPrintf("/vsizip/%s/legend.png", path), &info), 0);
+            BOOST_CHECK_GT(info.st_size, 0);
+        }
     }
-  }
-  rc = NinjaGDALVectorOutput("ESRI Shapefile", "west.shp",
-                             NINJA_OUTPUT_VECTOR | NINJA_OUTPUT_ARROWS, spd, dir, 0);
-  BOOST_REQUIRE(rc == 0);
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_SUITE(gdal_output, WindVectors)
+
+BOOST_AUTO_TEST_CASE(shapefile)
+{
+    checkOutput("ESRI Shapefile", "test.shp", false);
 }
 
-BOOST_AUTO_TEST_CASE(kml) {
-  GDALAllRegister();
-  int rc = 0;
-  AsciiGrid<double> spd(10, 10, 0, 0, 10, -9999);
-  AsciiGrid<double> dir(spd);
-  rc = NinjaGDALVectorOutput("LIBKML", "test.kml",
-                             NINJA_OUTPUT_VECTOR | NINJA_OUTPUT_ARROWS, spd, dir, 0);
-  BOOST_REQUIRE(rc == 0);
+BOOST_AUTO_TEST_CASE(write_arrow)
+{
+    for(int i = 0; i < direction.get_nRows(); ++i)
+        for(int j = 0; j < direction.get_nCols(); ++j)
+            direction(i, j) = i * j;
+    checkOutput("ESRI Shapefile", "arrow.shp");
 }
 
-BOOST_AUTO_TEST_CASE(kmz) {
-  GDALAllRegister();
-  int rc = 0;
-  AsciiGrid<double> spd(10, 10, 0, 0, 10, -9999);
-  AsciiGrid<double> dir(spd);
-  rc = NinjaGDALVectorOutput("LIBKML", "test.kmz",
-                             NINJA_OUTPUT_VECTOR | NINJA_OUTPUT_ARROWS, spd, dir, 0);
-  BOOST_REQUIRE(rc == 0);
+BOOST_AUTO_TEST_CASE(arrow_west)
+{
+    checkOutput("ESRI Shapefile", "west.shp");
 }
 
-BOOST_AUTO_TEST_CASE(kmz_color) {
-  GDALAllRegister();
-  int rc = 0;
-  AsciiGrid<double> spd(10, 10, 0, 0, 10, -9999);
-  AsciiGrid<double> dir(spd);
-  for (int i = 0; i < dir.get_nRows(); i++) {
-    for (int j = 0; j < dir.get_nCols(); j++) {
-      dir.set_cellValue(i, j, 270);
-      spd.set_cellValue(i, j, i * j);
-    }
-  }
-  rc = NinjaGDALVectorOutput("LIBKML", "kmz_colors.kmz",
-                             NINJA_OUTPUT_VECTOR | NINJA_OUTPUT_ARROWS, spd, dir, 0);
-  BOOST_REQUIRE(rc == 0);
+BOOST_AUTO_TEST_CASE(kml)
+{
+    checkOutput("LIBKML", "test.kml");
+}
+
+BOOST_AUTO_TEST_CASE(kmz)
+{
+    checkOutput("LIBKML", "test.kmz");
+}
+
+BOOST_AUTO_TEST_CASE(kmz_color)
+{
+    for(int i = 0; i < speed.get_nRows(); ++i)
+        for(int j = 0; j < speed.get_nCols(); ++j)
+            speed(i, j) = i * j;
+    checkOutput("LIBKML", "kmz_colors.kmz");
 }
 
 BOOST_AUTO_TEST_SUITE_END()
-
-#endif /* WIN32 */
-#endif /*NINJA_GDAL_OUTPUT */
-
+#endif

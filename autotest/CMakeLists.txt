@@ -36,7 +36,7 @@ set(TEST_SOURCES test_main.cpp
                  test_timezone.cpp
                  test_init.cpp
                  test_huvw_copy.cpp
-                 #test_input_points.cpp
+                 test_input_points.cpp
                  test_buffer_grid.cpp
                  test_ninjaunits.cpp
                  test_stl.cpp
@@ -59,20 +59,9 @@ if(WITH_NOMADS_SUPPORT)
                      test_utctime.cpp)
 endif(WITH_NOMADS_SUPPORT)
 
-if(NINJAFOAM)
-    #SET(TEST_SOURCES ${TEST_SOURCES}
-    #                 test_foam.cpp)
-endif(NINJAFOAM)
-
 add_executable(test_main ${TEST_SOURCES})
 
 target_link_libraries(test_main PRIVATE ninja Boost::unit_test_framework)
-
-set(TEST_API FALSE)
-if(TEST_API)
-    add_executable( test_api test_capi.c )
-    target_link_libraries(test_api ninja)
-endif(TEST_API)
 
 enable_testing()
 
@@ -108,14 +97,11 @@ endif()
 
 if(NOT WIN32)
     add_test(NAME test_srtm_credential_logging COMMAND test_main --run_test=srtm/credential_logging)
+    add_test(NAME test_srtm_dateline_buffer COMMAND test_main --run_test=srtm/dateline_buffer)
     add_test(NAME test_https_verification COMMAND test_main --run_test=srtm/https_verification)
-    set_tests_properties(test_https_verification PROPERTIES
+    set_tests_properties(test_https_verification test_srtm_dateline_buffer PROPERTIES
         ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data;GDAL_HTTP_UNSAFESSL=NO")
 endif()
-
-if(TEST_API)
-    add_test(test_capi test_api)
-endif(TEST_API)
 
 # contain Test Suite
 add_test(NAME test_contain_point COMMAND test_main --run_test=contain/points)
@@ -150,28 +136,26 @@ add_test(NAME test_gdal_util_center COMMAND test_main --run_test=gdal_util/cente
 if(WITH_LCP_CLIENT)
     add_test(NAME test_lcp_priority_query COMMAND test_main --run_test=landfireclient/priority_query)
     add_test(NAME test_landfireclient_extract COMMAND test_main --run_test=landfireclient/unzip)
+    add_test(NAME test_landfireclient_download_alaska_out COMMAND test_main --run_test=landfireclient/alaska_out)
+    set_tests_properties(test_landfireclient_download_alaska_out PROPERTIES
+        ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
 endif(WITH_LCP_CLIENT)
 
-# input_points Test Suite
-if(NOT NINJA_GUI)
-    # This test doesn't work
-    #add_test(test_input_points_mackay
-    #         test_main --run_test=input_points/mackay )
-endif(NOT NINJA_GUI)
+add_test(NAME test_input_points_mackay COMMAND test_main --run_test=input_points/mackay)
+add_test(NAME test_srtm_gdal COMMAND test_main --run_test=gdal_fetch/mackay)
+add_test(NAME test_gdal_fetch_us_box COMMAND test_main --run_test=gdal_fetch/us_box)
+set_tests_properties(test_input_points_mackay test_srtm_gdal test_gdal_fetch_us_box
+    PROPERTIES ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
 
-if(NINJA_GDAL_OUTPUT)
-add_test(NAME test_gdal_output_shapefile COMMAND test_main --run_test=gdal_output/shapefile)
-
-add_test(NAME test_gdal_output_write_arrow COMMAND test_main --run_test=gdal_output/write_arrow)
-
-add_test(NAME test_gdal_output_arrow_west COMMAND test_main --run_test=gdal_output/arrow_west)
-
-add_test(NAME test_gdal_output_kml COMMAND test_main --run_test=gdal_output/kml)
-
-add_test(NAME test_gdal_output_kmz COMMAND test_main --run_test=gdal_output/kmz)
-
-add_test(NAME test_gdal_output_kmz_color COMMAND test_main --run_test=gdal_output/kmz_color)
-endif(NINJA_GDAL_OUTPUT)
+if(NINJA_GDAL_OUTPUT AND NOT WIN32)
+    foreach(case IN ITEMS shapefile write_arrow arrow_west kml kmz kmz_color)
+        # KMZ exports write a fixed legend.bmp in the working directory.
+        set(output_dir "${CMAKE_CURRENT_BINARY_DIR}/gdal_output/${case}")
+        file(MAKE_DIRECTORY "${output_dir}")
+        add_test(NAME test_gdal_output_${case} COMMAND test_main --run_test=gdal_output/${case}
+                 WORKING_DIRECTORY "${output_dir}")
+    endforeach()
+endif()
 
 if(NOT WIN32)
     add_test(NAME test_utm_boise COMMAND test_main --run_test=utm/boise)
@@ -184,27 +168,20 @@ endif()
 # ******************************************************************************
 if(RUN_SLOW_TESTS)
     get_property(before_slow DIRECTORY PROPERTY TESTS)
-    # strm Test Suite
-    # FIXME: Disable due to compilation issues.
     if(NOT WIN32)
         add_test(NAME test_srtm_us_box COMMAND test_main --run_test=srtm/us_box)
         add_test(NAME test_srtm_world_pt COMMAND test_main --run_test=srtm/world_point)
-        #add_test(test_srtm_gdal
-        #         test_main --run_test=srtm/gdal )
-
-        #gmted Test Suite
+        set_property(TEST test_srtm_us_box test_srtm_world_pt APPEND PROPERTY LABELS srtm)
         if(ENABLE_GMTED)
             add_test(NAME test_gmted_us COMMAND test_main --run_test=gmted/us)
             add_test(NAME test_gmted_world COMMAND test_main --run_test=gmted/world)
         endif(ENABLE_GMTED)
-        add_test(NAME test_gdal_fetch_us_box COMMAND test_main --run_test=gdal_fetch/us_box)
     endif(NOT WIN32)
 
     if(WITH_LCP_CLIENT)
         add_test(NAME test_landfireclient_download_conus COMMAND test_main --run_test=landfireclient/mackay)
         add_test(NAME test_landfireclient_download_alaska COMMAND test_main --run_test=landfireclient/alaska)
         add_test(NAME test_landfireclient_download_alaska_bad_geom COMMAND test_main --run_test=landfireclient/alaska_bad_geom)
-        add_test(NAME test_landfireclient_download_alaska_out COMMAND test_main --run_test=landfireclient/alaska_out)
         add_test(NAME test_landfireclient_download_hawaii COMMAND test_main --run_test=landfireclient/hawaii)
     endif(WITH_LCP_CLIENT)
     get_property(slow_tests DIRECTORY PROPERTY TESTS)
@@ -228,9 +205,6 @@ if(WITH_NOMADS_SUPPORT)
     add_test(NAME nomads_hrrr_15_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay hrrr_conus 15 16 0 zip)
     add_test(NAME nomads_hrrr_ext_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay hrrr_conus_ext 1 2 0 zip)
     add_test(NAME nomads_buffer_1 COMMAND test_main --run_test=simplenomadsclient/download_1 -- small gfs_global 1 2 0 zip)
-    if(NOMADS_EXPER_FORECASTS)
-        add_test(NAME nomads_nam_narre_1_hour_zip COMMAND test_main --run_test=simplenomadsclient/download_1 -- mackay narre 1 2 0 zip)
-    endif(NOMADS_EXPER_FORECASTS)
     get_property(registered_tests DIRECTORY PROPERTY TESTS)
     foreach(test IN LISTS registered_tests)
         if(test MATCHES "^nomads_")
@@ -263,8 +237,6 @@ if(WITH_NOMADS_SUPPORT)
 endif(WITH_NOMADS_SUPPORT)
 
 if(NINJAFOAM)
-    #add_test(sample_cloud_1
-    #         test_main --run_test=ninjafoam/sample_cloud_1)
     add_test(NAME stl_1 COMMAND test_main --run_test=stl/stl_1)
     add_test(NAME stl_2 COMMAND test_main --run_test=stl/stl_2)
 endif(NINJAFOAM)

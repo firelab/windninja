@@ -1,4 +1,4 @@
-name: Live weather services
+name: Live weather and terrain services
 
 on:
   schedule:
@@ -20,21 +20,36 @@ jobs:
           NINJAFOAM: 'OFF'
         run: scripts/build_deps_ubuntu_2204.sh
       - name: Build CLI and integration tests
+        id: build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DPHONE_HOME_QUERIES=OFF -DSKIP_GETDATE=ON \
-            -DDISABLE_THREDDS_UPDATE=ON -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON \
+            -DDISABLE_THREDDS_UPDATE=ON -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON -DRUN_SLOW_TESTS=ON \
             -DNINJA_CLI=ON -DNINJA_GUI=OFF -DNINJAFOAM=OFF
           cmake --build build --parallel 4 --target WindNinja_cli test_main
-      - name: Test live weather services
+      - name: Test live weather and terrain services
         env:
           WINDNINJA_DATA: ${{ github.workspace }}/data
-        run: ctest --test-dir build --no-tests=error --output-on-failure --timeout 600 -L network
+        run: ctest --test-dir build --no-tests=error --output-on-failure --timeout 600 -L network -LE srtm --output-log build/network.log
+
+      - name: Test SRTM downloads
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          WINDNINJA_DATA: ${{ github.workspace }}/data
+          CUSTOM_SRTM_API_KEY: ${{ secrets.NINJA_CLI_SRTM_API_KEY }}
+        run: |
+          if [[ -z "$CUSTOM_SRTM_API_KEY" ]]; then
+            echo "::notice::Skipping SRTM downloads because NINJA_CLI_SRTM_API_KEY is unavailable."
+            exit 0
+          fi
+          ctest --test-dir build --no-tests=error --output-on-failure --timeout 600 -L srtm
 
       - name: Upload test diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: weather-test-logs
+          name: network-test-logs
           retention-days: 7
           if-no-files-found: ignore
-          path: build/Testing/Temporary/Last*.log
+          path: |
+            build/network.log
+            build/Testing/Temporary/Last*.log
