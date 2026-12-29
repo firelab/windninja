@@ -45,6 +45,14 @@
 int main(int argc, char *argv[])
 {
     setbuf(stdout, nullptr);
+#ifdef Q_OS_LINUX
+    // Chromium can block WebGL on Linux even when the driver supports MapLibre.
+    if(!qEnvironmentVariableIsSet("QTWEBENGINE_CHROMIUM_FLAGS"))
+    {
+        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--ignore-gpu-blocklist");
+    }
+#endif
+
     QWebEngineUrlScheme qrcScheme("qrc");
     qrcScheme.setFlags(QWebEngineUrlScheme::LocalScheme | QWebEngineUrlScheme::LocalAccessAllowed);
     QWebEngineUrlScheme::registerScheme(qrcScheme);
