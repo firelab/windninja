@@ -54,7 +54,7 @@ private slots:
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     MapBridge first;
     QVERIFY(first.preferences().isEmpty());
-    QVariantMap values{{"basemap", "none"}, {"terrain", true}, {"zoom", 8.25}};
+    QVariantMap values{{"basemap", "none"}, {"terrain", true}, {"scale", 1.25}};
     first.savePreferences(values);
     QTRY_COMPARE(MapBridge().preferences(), values);
     values["terrain"] = false;
@@ -77,14 +77,11 @@ private slots:
       new QWebChannel(qt.webChannelTransport, channel => {
         const bridge = channel.objects.bridge;
         window.channelForTest = bridge;
-        let pitch = 55;
-        const map = {
-          getCenter: () => ({lng: -110, lat: 45}), getZoom: () => 6,
-          getPitch: () => pitch, getBearing: () => 0,
-          jumpTo(view) { pitch = view.pitch; }, on() {}
-        };
-        window.mapPreferenceSnapshot = restoreMapPreferences(map, bridge);
-        document.title = [element('basemap').value, element('terrain').checked, pitch].join('/');
+        initializeMapView({
+          fitBounds(bounds, options) {
+            document.title = [element('basemap').value, element('terrain').checked, options.pitch].join('/');
+          }
+        }, bridge);
       });
     </script></body></html>)JS";
     for (int session = 0; session < 2; ++session) {
@@ -96,11 +93,11 @@ private slots:
       QWebEngineView view;
       view.page()->setWebChannel(&channel);
       view.setHtml(html, QUrl("qrc:///map/index.html"));
-      QTRY_COMPARE(view.title(), session ? QString("none/false/0") : QString("streets/true/55"));
+      QTRY_COMPARE(view.title(), session ? QString("none/false/0") : QString("streets/true/0"));
       if (session)
         break;
       QSignalSpy finished(&bridge, &MapBridge::preferencesFinished);
-      // Leave the camera tilted and request shutdown without waiting for WebChannel.
+      // Request shutdown without waiting for WebChannel.
       view.page()->runJavaScript(R"JS(
         element('terrain').checked = false;
         element('terrain').dispatchEvent(new Event('change'));

@@ -214,12 +214,14 @@ function createRunPicker(load) {
     return {replace, reset, relabel, finish};
 }
 
-function terrainPitch(enabled) {
-    return enabled ? 55 : 0;
+function initializeMapView(map, bridge) {
+    if (bridge) window.mapPreferenceSnapshot = restoreMapPreferences(bridge);
+    map.fitBounds([[-125, 24], [-66.5, 49.5]], {
+        padding: mapPadding(24), pitch: 0, bearing: 0, duration: 0
+    });
 }
 
-function restoreMapPreferences(map, bridge) {
-    let pendingPitch;
+function restoreMapPreferences(bridge) {
     const saved = bridge.preferences || {};
     const values = {};
     function save(changes) {
@@ -245,14 +247,7 @@ function restoreMapPreferences(map, bridge) {
         }
         const read = () => checkbox ? control.checked : range ? Number(control.value) : control.value;
         values[id] = read();
-        control.addEventListener(range ? 'input' : 'change', () => {
-            if (id === 'terrain') {
-                pendingPitch = terrainPitch(control.checked);
-                save({terrain: control.checked, pitch: pendingPitch});
-            } else {
-                save({[id]: read()});
-            }
-        });
+        control.addEventListener(range ? 'input' : 'change', () => save({[id]: read()}));
     }
 
     if (typeof saved.expanded === 'boolean') {
@@ -261,26 +256,7 @@ function restoreMapPreferences(map, bridge) {
     }
     element('layersToggle').addEventListener('click', () => save({expanded: !element('layerBody').hidden}));
 
-    const {lng, lat, zoom, pitch, bearing} = saved;
-    if ([lng, lat, zoom, pitch, bearing].every(Number.isFinite) &&
-        Math.abs(lng) <= 180 && Math.abs(lat) <= 85.051129 && zoom >= 0 && zoom <= 21 &&
-        pitch >= 0 && pitch <= 75 && Math.abs(bearing) <= 180) {
-        map.jumpTo({center: [lng, lat], zoom, pitch, bearing});
-    }
-    function camera() {
-        const {lng, lat} = map.getCenter();
-        return {lng, lat, zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing()};
-    }
-    Object.assign(values, camera());
-    map.on('moveend', () => {
-        pendingPitch = undefined;
-        save(camera());
-    });
-    return () => {
-        const view = camera();
-        if (pendingPitch !== undefined) view.pitch = pendingPitch;
-        return {...values, ...view};
-    };
+    return () => ({...values});
 }
 
 function connectMap(picker, clearWind, map, initialize) {
@@ -466,7 +442,7 @@ function startMap() {
     layers.onclick = () => expandLayers(element('layerBody').hidden);
     expandLayers(element('map').clientWidth >= 540);
     const map = new maplibregl.Map({
-        container: 'map', center: [-110, 45], zoom: 4, maxZoom: 21,
+        container: 'map', maxZoom: 21,
         renderWorldCopies: false, maxPitch: 75,
         style: {
             version: 8, sources: {},
@@ -611,7 +587,7 @@ function startMap() {
             element('terrainError').textContent = '';
             element('relief').hidden = !terrain.checked;
             updateTerrain();
-            map.easeTo({pitch: terrainPitch(terrain.checked), duration: 450});
+            map.easeTo({pitch: terrain.checked ? 55 : 0, duration: 450});
         };
         map.addSource('wind', {
             type: 'geojson', tolerance: 0, data: {type: 'FeatureCollection', features: []}
@@ -649,7 +625,7 @@ function startMap() {
         };
         element('clearWind').onclick = clearWind;
         connectMap(picker, clearWind, map, bridge => {
-            if (bridge) window.mapPreferenceSnapshot = restoreMapPreferences(map, bridge);
+            initializeMapView(map, bridge);
             element('relief').hidden = !terrain.checked;
             updateTerrain();
             setModel = setupModelWinds(map, popup, widths);
