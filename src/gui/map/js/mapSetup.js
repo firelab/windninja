@@ -165,6 +165,7 @@ function setupMapInputs(map, bridge) {
     bridge.stationSetupChanged.connect(() => {
         if (rectangle !== bridge.stationSetup.rectangle) sync();
     });
+    boundary.onchange();
     bridge.setupChanged.connect(sync);
     sync();
 
@@ -203,7 +204,7 @@ function setupStationLayer(map, empty, bridge) {
     const toggle = element('stations');
     const status = element('stationStatus');
     const popup = new maplibregl.Popup({maxWidth: 'min(440px, 90vw)', offset: 10});
-    let config = {}, manual = toggle.checked, request, timer, loadedUrl, reported;
+    let config = {active: null}, manual = toggle.checked, request, timer, loadedUrl, reported;
     let stations = [], candidates = [];
     map.addSource('stations', {type: 'geojson', data: empty});
     // Keep markers above labels so a click on a dot always targets that station.
@@ -337,6 +338,7 @@ function setupDemOverlay(map, bridge) {
     const toggle = element('showDem');
     const status = element('demStatus');
     const opacity = element('demOpacity');
+    element('demPercent').textContent = opacity.value + '%';
     opacity.oninput = () => {
         element('demPercent').textContent = opacity.value + '%';
         map.setPaintProperty('dem-image', 'raster-opacity', Number(opacity.value) / 100);

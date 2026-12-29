@@ -48,6 +48,71 @@ private slots:
     state.isSurfaceInputValid = true;
   }
 
+  void mapPreferences() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+    MapBridge first;
+    QVERIFY(first.preferences().isEmpty());
+    QVariantMap values{{"basemap", "none"}, {"terrain", true}, {"scale", 1.25}};
+    first.savePreferences(values);
+    QTRY_COMPARE(MapBridge().preferences(), values);
+    values["terrain"] = false;
+    first.savePreferences(values);
+    first.flushPreferences();
+    QCOMPARE(MapBridge().preferences(), values);
+  }
+
+  void preferenceShutdown() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+    QFile source(":/map/index.html");
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    QString html = QString::fromUtf8(source.readAll());
+    const int startup = html.indexOf("<script id=\"startMap\">");
+    QVERIFY(startup > 0);
+    html.truncate(startup);
+    html += R"JS(<script>
+      new QWebChannel(qt.webChannelTransport, channel => {
+        const bridge = channel.objects.bridge;
+        window.channelForTest = bridge;
+        initializeMapView({
+          fitBounds(bounds, options) {
+            document.title = [element('basemap').value, element('terrain').checked, options.pitch].join('/');
+          }
+        }, bridge);
+      });
+    </script></body></html>)JS";
+    for (int session = 0; session < 2; ++session) {
+      MapBridge bridge;
+      if (!session)
+        bridge.savePreferences({{"terrain", true}});
+      QWebChannel channel;
+      channel.registerObject("bridge", &bridge);
+      QWebEngineView view;
+      view.page()->setWebChannel(&channel);
+      view.setHtml(html, QUrl("qrc:///map/index.html"));
+      QTRY_COMPARE(view.title(), session ? QString("none/false/0") : QString("streets/true/0"));
+      if (session)
+        break;
+      QSignalSpy finished(&bridge, &MapBridge::preferencesFinished);
+      // Request shutdown without waiting for WebChannel.
+      view.page()->runJavaScript(R"JS(
+        element('terrain').checked = false;
+        element('terrain').dispatchEvent(new Event('change'));
+        element('basemap').value = 'none';
+        element('basemap').dispatchEvent(new Event('change'));
+        // Simulate a stale WebChannel update queued before the final browser snapshot.
+        channelForTest.savePreferences({basemap: 'streets'});
+      )JS");
+      bridge.finishPreferences(view.page());
+      QTRY_COMPARE(finished.size(), 1);
+      bridge.savePreferences({{"basemap", "streets"}});
+      QCOMPARE(bridge.preferences()["basemap"].toString(), QString("none"));
+    }
+  }
+
   void cleanupTestCase() {
     state.setUi(nullptr);
     NinjaFinalize(nullptr);
@@ -113,7 +178,7 @@ private slots:
         picker.finish();
       });
       connectMap(picker, () => document.title = 'empty',
-                 {setPaintProperty() {}, fire() {}});
+                 {setPaintProperty() {}, fire() {}}, () => {});
     </script></body></html>)JS";
     view.resize(900, 600);
     view.show();

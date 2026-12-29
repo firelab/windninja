@@ -233,7 +233,7 @@ MenuBar::MenuBar(Ui::MainWindow* ui, MapBridge *mapBridge, QObject* parent)
     // connect(ui->openProjectAction, &QAction::triggered, this, &MenuBar::openProjectActionTriggered);
     // connect(ui->exportSolutionAction, &QAction::triggered, this, &MenuBar::exportSolutionActionTriggered);
     // connect(ui->closeProjectAction, &QAction::triggered, this, &MenuBar::closeProjectActionTriggered);
-    connect(ui->exitWindNinjaAction, &QAction::triggered, this, &QCoreApplication::quit);  // exit the entire app
+    connect(ui->exitWindNinjaAction, &QAction::triggered, ui->centralwidget->window(), &QWidget::close);
 
     // QMenu optionsMenu "Options" actions
     //connect(ui->enableConsoleOutputAction, &QAction::toggled, ui->consoleDockWidget, &QDockWidget::setVisible);

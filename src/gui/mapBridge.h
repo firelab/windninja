@@ -31,20 +31,28 @@
 #define BRIDGE_H
 
 #include <QObject>
+#include <QTimer>
 #include <QSizeF>
 #include <QVariantMap>
 #include <QStringList>
 #include <QTimeZone>
 
+class QWebEnginePage;
+
 class MapBridge : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap preferences READ preferences CONSTANT)
     Q_PROPERTY(bool darkMode READ darkMode NOTIFY darkModeChanged)
     Q_PROPERTY(QVariantMap stationSetup READ stationSetup NOTIFY stationSetupChanged)
     Q_PROPERTY(QVariantMap setup READ setup NOTIFY setupChanged)
 
 public:
-    MapBridge(QObject *parent = nullptr) : QObject(parent) {}
+    MapBridge(QObject *parent = nullptr);
+    QVariantMap preferences() const { return mapPreferences; }
+    Q_INVOKABLE void savePreferences(const QVariantMap &values);
+    void flushPreferences();
+    void finishPreferences(QWebEnginePage *page);
 
     bool darkMode() const { return dark; }
     void setDarkMode(bool enabled)
@@ -78,6 +86,7 @@ public:
     Q_INVOKABLE void selectDomain(double north, double south, double east, double west);
 
 signals:
+    void preferencesFinished();
     void darkModeChanged();
     void runLabelsChanged(const QStringList &labels);
     void runsAvailable(const QVariantList &runs);
@@ -89,6 +98,10 @@ signals:
     void boundingBoxReceived(double north, double south, double east, double west);
 
 private:
+    QVariantMap mapPreferences;
+    QTimer preferenceTimer;
+    bool preferencesDirty = false;
+    bool preferencesFinishedSaving = false;
     QStringList updateRunLabels();
     QTimeZone timeZone = QTimeZone::utc();
     QVariantList runs;

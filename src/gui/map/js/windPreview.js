@@ -214,8 +214,53 @@ function createRunPicker(load) {
     return {replace, reset, relabel, finish};
 }
 
-function connectMap(picker, clearWind, map) {
-    if (!window.qt?.webChannelTransport) return;
+function initializeMapView(map, bridge) {
+    if (bridge) window.mapPreferenceSnapshot = restoreMapPreferences(bridge);
+    map.fitBounds([[-125, 24], [-66.5, 49.5]], {
+        padding: mapPadding(24), pitch: 0, bearing: 0, duration: 0
+    });
+}
+
+function restoreMapPreferences(bridge) {
+    const saved = bridge.preferences || {};
+    const values = {};
+    function save(changes) {
+        Object.assign(values, changes);
+        bridge.savePreferences(values);
+    }
+
+    // Track explicit choices separately from controls temporarily forced by a run or station selection.
+    for (const id of ['basemap', 'boundary', 'showDem', 'demOpacity', 'terrain', 'scale',
+        'fire-active', 'fire-recent', 'fire-modis', 'fire-viirs', 'stations', 'vectors',
+        'windOpacity', 'windThickness', 'spacing', 'particles', 'showLegend', 'model']) {
+        const control = element(id);
+        const value = saved[id];
+        const checkbox = control.type === 'checkbox';
+        const range = control.type === 'range';
+        if (checkbox) {
+            if (typeof value === 'boolean') control.checked = value;
+        } else if (range) {
+            if (Number.isFinite(value) && value >= Number(control.min) && value <= Number(control.max))
+                control.value = value;
+        } else if (Array.from(control.options).some(option => option.value === value)) {
+            control.value = value;
+        }
+        const read = () => checkbox ? control.checked : range ? Number(control.value) : control.value;
+        values[id] = read();
+        control.addEventListener(range ? 'input' : 'change', () => save({[id]: read()}));
+    }
+
+    if (typeof saved.expanded === 'boolean') {
+        values.expanded = saved.expanded;
+        expandLayers(saved.expanded);
+    }
+    element('layersToggle').addEventListener('click', () => save({expanded: !element('layerBody').hidden}));
+
+    return () => ({...values});
+}
+
+function connectMap(picker, clearWind, map, initialize) {
+    if (!window.qt?.webChannelTransport) return initialize();
     new QWebChannel(qt.webChannelTransport, channel => {
         const bridge = channel.objects.bridge;
         function applyTheme() {
@@ -230,6 +275,7 @@ function connectMap(picker, clearWind, map) {
             picker.replace(runs);
             if (!runs.length) clearWind();
         });
+        initialize(bridge);
         setupMapInputs(map, bridge);
         bridge.ready();
     });
@@ -363,7 +409,9 @@ function setupModelWinds(map, popup, widths) {
             }
         });
     }
+    let preferred = toggle.checked;
     toggle.onchange = () => {
+        preferred = toggle.checked;
         popup.remove();
         update();
     };
@@ -373,7 +421,7 @@ function setupModelWinds(map, popup, widths) {
         toggle.disabled = !current.url || !rows?.length;
         toggle.parentElement.title = !current.url ? 'Requires weather model output for this run' :
             toggle.disabled ? 'Wind speed class thresholds unavailable for this run' : '';
-        if (toggle.disabled) toggle.checked = false;
+        toggle.checked = !toggle.disabled && preferred;
         map.getSource('model-wind').setData(empty);
         return update();
     };
@@ -394,7 +442,7 @@ function startMap() {
     layers.onclick = () => expandLayers(element('layerBody').hidden);
     expandLayers(element('map').clientWidth >= 540);
     const map = new maplibregl.Map({
-        container: 'map', center: [-110, 45], zoom: 4, maxZoom: 21,
+        container: 'map', maxZoom: 21,
         renderWorldCopies: false, maxPitch: 75,
         style: {
             version: 8, sources: {},
@@ -440,7 +488,7 @@ function startMap() {
     let loadRevision = 0;
 
     function updateFlow() {
-        const enabled = element('particles').checked;
+        const enabled = field && element('particles').checked;
         const active = tracer.setField(enabled ? field : null);
         element('flowStatus').textContent = !enabled ? '' : active
             ? 'Relative particle speed' : 'No moving wind on a complete grid patch';
@@ -453,7 +501,6 @@ function startMap() {
         popup.remove();
         map.getSource('wind').setData({type: 'FeatureCollection', features: []});
         picker.reset();
-        element('particles').checked = false;
         element('particles').disabled = true;
         map.fire('windbounds', {bounds: null});
         element('counts').textContent = '';
@@ -563,7 +610,7 @@ function startMap() {
                 .setText('Speed ' + properties.speed.toFixed(1) + ' ' + (units || 'output units') + ' · ' + direction)
                 .addTo(map);
         });
-        setModel = setupModelWinds(map, popup, widths);
+
         thickness.oninput = () => {
             element('thicknessPercent').textContent = thickness.value + '%';
             const scaled = vectorWidths(Number(thickness.value) / 100);
@@ -577,9 +624,18 @@ function startMap() {
             }
         };
         element('clearWind').onclick = clearWind;
-        setupFireLayers(map, popup);
-        setupBasemaps(map);
-        statusText('');
-        connectMap(picker, clearWind, map);
+        connectMap(picker, clearWind, map, bridge => {
+            initializeMapView(map, bridge);
+            element('relief').hidden = !terrain.checked;
+            updateTerrain();
+            setModel = setupModelWinds(map, popup, widths);
+            opacity.oninput();
+            thickness.oninput();
+            spacing.onchange({target: spacing});
+            updateVectors();
+            setupFireLayers(map, popup);
+            setupBasemaps(map);
+            statusText('');
+        });
     });
 }

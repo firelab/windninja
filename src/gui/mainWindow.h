@@ -127,6 +127,8 @@ private:
     QWebEngineView *webEngineView;
     QWebChannel *webChannel;
     MapBridge *mapBridge;
+    bool closingMap = false;
+    bool mapSaved = false;
     SurfaceInput *surfaceInput;
     MenuBar *menuBar;
     ServerBridge *serverBridge;
