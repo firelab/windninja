@@ -86,6 +86,44 @@ BOOST_AUTO_TEST_CASE( priority_query )
     BOOST_CHECK_EQUAL(landfirePriorityQuery("a+b &c", "default"), "&Priority_Code=a%2Bb%20%26c");
 }
 
+BOOST_AUTO_TEST_CASE(invalid_status)
+{
+    struct Job
+    {
+        const char *statusResponse;
+        int requests = 0;
+    };
+    auto respond = [](const char *url, CSLConstList, GDALProgressFunc, void *,
+                      CPLHTTPFetchWriteFunc, void *, void *data) -> CPLHTTPResult *
+    {
+        auto &job = *static_cast<Job *>(data);
+        ++job.requests;
+        const char *body = strstr(url, "/submit?")
+                               ? R"({"status":"Pending","jobId":"test"})"
+                               : job.statusResponse;
+        auto *result = static_cast<CPLHTTPResult *>(CPLCalloc(1, sizeof(CPLHTTPResult)));
+        result->pabyData = reinterpret_cast<GByte *>(CPLStrdup(body));
+        result->nDataLen = static_cast<int>(strlen(body));
+        return result;
+    };
+
+    CPLConfigOptionSetter wait("LCP_DOWNLOAD_WAIT", "0", false);
+    CPLConfigOptionSetter attempts("LCP_MAX_DOWNLOAD_TRIES", "1", false);
+    CPLStringList options;
+    options.SetNameValue("PRODUCT", "LF2020_Elev");
+    double bounds[] = {44.0, -113.5, 43.9, -113.6};
+    for(const char *body : {R"({"message":"JobId not found.","success":false})",
+                            R"({"status":"Succeeded","outputFile":null})", "", "invalid"})
+    {
+        Job job{body};
+        BOOST_REQUIRE(CPLHTTPPushFetchCallback(respond, &job));
+        const auto result = lfcFetcher.FetchBoundingBox(bounds, 0, osLcpFile.c_str(), options.List());
+        CPLHTTPPopFetchCallback();
+        BOOST_CHECK_EQUAL(job.requests, 2);
+        BOOST_CHECK_EQUAL(result, SURF_FETCH_E_TIMEOUT);
+    }
+}
+
 BOOST_AUTO_TEST_CASE( mackay )
 {
     /*

@@ -29,10 +29,33 @@
 
 #ifdef WITH_LCP_CLIENT
 #include "landfireclient.h"
+#include "cpl_json.h"
 #include "sensitive_http.h"
 #include "landfire_priority.h"
 
 #define SIZE (1024)
+
+static bool fetchJobResponse(const char *url, CPLJSONObject &response)
+{
+    CPLHTTPResult *result = fetchSensitiveUrl(url);
+    if(!result)
+        return false;
+
+    CPLJSONDocument document;
+    bool parsed = false;
+    if(result->nStatus == 0 && !result->pszErrBuf && result->pabyData && result->nDataLen > 0)
+    {
+        // Parser diagnostics may include sensitive parts of the response.
+        CPLErrorHandlerPusher quiet(CPLQuietErrorHandler);
+        parsed = document.LoadMemory(result->pabyData, result->nDataLen);
+    }
+    CPLHTTPDestroyResult(result);
+    if(!parsed)
+        return false;
+
+    response = document.GetRoot();
+    return response.GetType() == CPLJSONObject::Type::Object && response.GetBool("success", true);
+}
 
 LandfireClient::LandfireClient() : SurfaceFetch()
 {
@@ -73,8 +96,6 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
     /*-----------------------------------------------------------------------------
      *  Local Variable Declarations
      *-----------------------------------------------------------------------------*/
-    int i = 0;
-    char *p;
     int nMaxTries = atoi( CPLGetConfigOption( "LCP_MAX_DOWNLOAD_TRIES", "300" ) );
     double dfWait = atof( CPLGetConfigOption( "LCP_DOWNLOAD_WAIT", "3" ) );
     const char *pszProduct = CPLStrdup( CSLFetchNameValue( options, "PRODUCT" ) );
@@ -158,97 +179,59 @@ SURF_FETCH_E LandfireClient::FetchBoundingBox( double *bbox, double resolution,
 
     CPLFree( (void*)pszProduct );
     CPLDebug("LCP_CLIENT", "Submitting LANDFIRE request (priority: %s)", priority.empty() ? "no" : "yes");
-    m_poResult = fetchSensitiveUrl(pszUrl);
-    CHECK_HTTP_RESULT("Failed to get download URL.");
-
-    if( !m_poResult->pabyData || strstr((const char*)m_poResult->pabyData, "\"success\":\"false\"") )
+    CPLJSONObject submission;
+    if(!fetchJobResponse(pszUrl, submission) ||
+       submission["jobId"].GetType() != CPLJSONObject::Type::String ||
+       submission.GetString("jobId").empty())
     {
-        CPLError(CE_Failure, CPLE_AppDefined, "LANDFIRE rejected the download request.");
-        CPLHTTPDestroyResult(m_poResult);
+        CPLError(CE_Failure, CPLE_AppDefined, "Invalid LANDFIRE job submission response.");
         return SURF_FETCH_E_TIMEOUT;
     }
 
-     /*-----------------------------------------------------------------------------
-     *  Parse the JSON result of the request
-     *-----------------------------------------------------------------------------*/
-
-    char **papszTokens = NULL;
-    papszTokens = CSLTokenizeString2( (const char*)m_poResult->pabyData, ",:",
-                                      CSLT_HONOURSTRINGS | CSLT_PRESERVEESCAPES |
-                                      CSLT_STRIPENDSPACES | CSLT_STRIPLEADSPACES );
-    int nTokens = CSLCount( papszTokens );
-    if( nTokens < 4)
+    m_JobId = submission.GetString("jobId");
+    const std::string statusUrl = CPLSPrintf(LF_GET_STATUS_TEMPLATE, m_JobId.c_str());
+    downloadUrl.clear();
+    for(int attempt = 0; attempt < nMaxTries; ++attempt)
     {
-        CPLError(CE_Failure, CPLE_AppDefined, "Failed to generate valid URL for LCP download.");
-        CPLHTTPDestroyResult( m_poResult );
-        CSLDestroy( papszTokens );
-        return SURF_FETCH_E_TIMEOUT;
-    }
-
-    m_JobId = papszTokens[1];
-    CSLDestroy(papszTokens);
-    CPLHTTPDestroyResult(m_poResult);
-
-    /*-----------------------------------------------------------------------------
-     *  Download the landfire model when it's ready
-     *-----------------------------------------------------------------------------*/
-    int dl_status = 0;
-    int nSize = 0;
-    bool downloadReady = false;
-    bool downloadFailed = false;
-    pszUrl = CPLStrdup(CPLSPrintf( LF_GET_STATUS_TEMPLATE, m_JobId.c_str() ));
-    do
-    {
-        m_poResult = fetchSensitiveUrl(pszUrl);
-        CHECK_HTTP_RESULT("Failed to get job status.");
-        papszTokens = CSLTokenizeString2( (const char*)m_poResult->pabyData, ",:",
-                                          CSLT_HONOURSTRINGS | CSLT_PRESERVEESCAPES |
-                                          CSLT_STRIPENDSPACES | CSLT_STRIPLEADSPACES );
-        int nTokens = CSLCount( papszTokens );
-
-
-        if(EQUAL( papszTokens[5], "Succeeded" )) {
-          downloadReady = true;
-        }
-        if(EQUAL( papszTokens[5], "Failed")) {
-          downloadFailed = true;
+        CPLJSONObject response;
+        if(!fetchJobResponse(statusUrl.c_str(), response) ||
+           response["status"].GetType() != CPLJSONObject::Type::String ||
+           response.GetString("status").empty())
+        {
+            CPLError(CE_Failure, CPLE_AppDefined, "Invalid LANDFIRE job status response.");
+            return SURF_FETCH_E_TIMEOUT;
         }
 
+        const std::string status = response.GetString("status");
+        if(EQUAL(status.c_str(), "Failed"))
+        {
+            CPLError(CE_Failure, CPLE_AppDefined, "LANDFIRE extraction failed on the server.");
+            return SURF_FETCH_E_TIMEOUT;
+        }
+        if(EQUAL(status.c_str(), "Succeeded"))
+        {
+            downloadUrl = response.GetString("outputFile");
+            if(!STARTS_WITH_CI(downloadUrl.c_str(), "https://"))
+            {
+                CPLError(CE_Failure, CPLE_AppDefined, "Missing or invalid LANDFIRE download URL.");
+                return SURF_FETCH_E_TIMEOUT;
+            }
+            break;
+        }
+        CPLSleep(dfWait);
+    }
 
-        std::string strLCPTest = papszTokens[nTokens - 1];
-        strLCPTest.pop_back(); // Removes the last character '}'
-        downloadUrl = strLCPTest.c_str();
-
-        CSLDestroy( papszTokens );
-        i++;
-        CPLSleep( dfWait );
-
-    } while( downloadFailed == false && downloadReady == false && i < nMaxTries );
-
-    CPLFree( (void*) pszUrl );
-
-    if(downloadFailed)
+    if(downloadUrl.empty())
     {
-        CPLError(CE_Failure, CPLE_AppDefined, "Failed to download lcp, There was an extraction error on the server.");
-        CPLHTTPDestroyResult( m_poResult );
+        CPLError(CE_Failure, CPLE_AppDefined, "LANDFIRE download timed out. "
+                 "Try increasing LCP_MAX_DOWNLOAD_TRIES or LCP_DOWNLOAD_WAIT.");
         return SURF_FETCH_E_TIMEOUT;
     }
-    else if( !downloadReady )
-    {
-        CPLError(CE_Failure, CPLE_AppDefined, "Failed to download lcp, timed out.\nTry increasing LCP_MAX_DOWNLOAD_TRIES or LCP_DOWNLOAD_WAIT");
-        CPLHTTPDestroyResult( m_poResult );
-        return SURF_FETCH_E_TIMEOUT;
-    }
-    CHECK_HTTP_RESULT("Failed to get job status.");
 
-    /*-----------------------------------------------------------------------------
-     *  Download the landfire model
-     *-----------------------------------------------------------------------------*/
-    pszUrl = downloadUrl.c_str();
-    m_poResult = fetchSensitiveUrl(pszUrl);
-    CHECK_HTTP_RESULT("Failed to get job status.");
+    m_poResult = fetchSensitiveUrl(downloadUrl.c_str());
+    CHECK_HTTP_RESULT("Failed to download LANDFIRE archive.");
 
-    nSize = m_poResult->nDataLen;
+    const int nSize = m_poResult->nDataLen;
     VSILFILE *fout;
     const char *pszTmpZip = CPLFormFilename( NULL, 
                                              CPLGenerateTempFilename( "NINJA_LCP_CLIENT" ),
