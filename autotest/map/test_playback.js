@@ -17,7 +17,7 @@ function picker() {
     const document = {addEventListener() {}, createElement: button, getElementById(id) { return ui[id] ??= button(); }};
     const page = viewer(['windPreview'], {document, ...timer});
     const loads = [];
-    const runs = page.createRunPicker((run, playback) => loads.push([run.label, playback]));
+    const runs = page.createRunPicker((run, preserveView) => loads.push([run.label, preserveView]));
     runs.replace([{label: 'First'}, {label: 'Second'}, {label: 'Last'}]);
     return {runs, ui, timer, loads};
 }
@@ -25,6 +25,8 @@ function picker() {
 test('start with the first run and advance only when rendering has finished', async () => {
     const {runs, ui, timer, loads} = picker();
     assert.deepEqual(loads, [['First', false]]);
+    ui.repeatRuns.onclick();
+    assert.equal(ui.repeatRuns['aria-pressed'], 'false');
     ui.playRuns.onclick();
     assert.equal(timer.size, 0);
     runs.finish();
@@ -40,10 +42,9 @@ test('start with the first run and advance only when rendering has finished', as
     assert.equal(timer.size, 0);
 });
 
-test('repeat wraps, opening the chooser pauses, and replacing runs cancels pending frames', async () => {
+test('playback loops by default, opening the chooser pauses, and replacing runs cancels pending frames', async () => {
     const {runs, ui, timer, loads} = picker();
     runs.finish();
-    ui.repeatRuns.onclick();
     ui.playRuns.onclick();
     for (let i = 0; i < 3; ++i) {
         await timer.tick();
@@ -64,6 +65,21 @@ test('repeat wraps, opening the chooser pauses, and replacing runs cancels pendi
     await timer.tick();
     assert.deepEqual(loads.at(-1), ['New run', false]);
     assert.equal(ui.runBar.hidden, true);
+});
+
+test('only opening a batch fits the map to the wind field', () => {
+    const {runs, ui, loads} = picker();
+    runs.finish();
+    ui.nextRun.onclick();
+    runs.finish();
+    ui.previousRun.onclick();
+    runs.finish();
+    ui.runList.children[2].onclick();
+    runs.finish();
+    ui.playRuns.onclick();
+    assert.deepEqual(loads, [
+        ['First', false], ['Second', true], ['First', true], ['Last', true], ['First', true]
+    ]);
 });
 
 test('weather model controls follow the selected run and hide on clear or load failure', async () => {

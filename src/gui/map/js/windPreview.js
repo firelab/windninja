@@ -85,7 +85,7 @@ function createRunPicker(load) {
     const play = element('playRuns');
     const repeat = element('repeatRuns');
     let playing = false;
-    let looping = false;
+    let looping = true;
     let timer;
     let runs = [];
     let index = -1;
@@ -122,10 +122,10 @@ function createRunPicker(load) {
             return;
         }
         clearTimeout(timer);
-        timer = setTimeout(() => select((index + 1) % runs.length, true), 1000);
+        timer = setTimeout(() => select((index + 1) % runs.length, {playback: true}), 1000);
     }
 
-    function select(i, playback = false) {
+    function select(i, {playback = false, preserveView = true} = {}) {
         if (i < 0 || i >= runs.length) return;
         if (!playback) setPlaying(false);
         close();
@@ -133,7 +133,7 @@ function createRunPicker(load) {
         index = i;
         list.children[index].setAttribute('aria-current', 'true');
         update(true);
-        load(runs[index], playback);
+        load(runs[index], preserveView);
     }
 
     function reset() {
@@ -148,7 +148,7 @@ function createRunPicker(load) {
         close();
         setPlaying(!playing);
         if (!playing || button.disabled) return;
-        if (index < 0 || index === runs.length - 1) select(0, true);
+        if (index < 0 || index === runs.length - 1) select(0, {playback: true});
         else schedule();
     };
     repeat.onclick = () => {
@@ -197,7 +197,7 @@ function createRunPicker(load) {
             option.onclick = () => select(i);
             list.appendChild(option);
         });
-        if (runs.length) select(0);
+        if (runs.length) select(0, {preserveView: false});
     }
 
     function relabel(labels) {
@@ -589,7 +589,7 @@ function startMap() {
         statusText('');
     }
 
-    async function load(file, playback) {
+    async function load(file, preserveView) {
         if (!file) return;
         const revision = ++loadRevision;
         statusText('Reading ' + file.name + '…');
@@ -615,7 +615,7 @@ function startMap() {
             currentLegend = next.legend;
             showLegend.disabled = !displayLegend(currentLegend, units);
             showLegend.onchange();
-            map.fire('windbounds', {bounds: field.bounds, preserveView: playback});
+            map.fire('windbounds', {bounds: field.bounds, preserveView});
             await Promise.all([windReady, modelReady]);
             if (revision !== loadRevision) return;
             await new Promise(resolve => {
