@@ -135,6 +135,7 @@ add_test(NAME test_gdal_util_center COMMAND test_main --run_test=gdal_util/cente
 # landfireclient Test Suite - still experimental
 if(WITH_LCP_CLIENT)
     add_test(NAME test_lcp_priority_query COMMAND test_main --run_test=landfireclient/priority_query)
+    add_test(NAME test_lcp_invalid_status COMMAND test_main --run_test=landfireclient/invalid_status)
     add_test(NAME test_landfireclient_extract COMMAND test_main --run_test=landfireclient/unzip)
     add_test(NAME test_landfireclient_download_alaska_out COMMAND test_main --run_test=landfireclient/alaska_out)
     set_tests_properties(test_landfireclient_download_alaska_out PROPERTIES

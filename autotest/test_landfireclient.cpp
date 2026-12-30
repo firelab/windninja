@@ -86,6 +86,55 @@ BOOST_AUTO_TEST_CASE( priority_query )
     BOOST_CHECK_EQUAL(landfirePriorityQuery("a+b &c", "default"), "&Priority_Code=a%2Bb%20%26c");
 }
 
+BOOST_AUTO_TEST_CASE(invalid_status)
+{
+    struct Job
+    {
+        const char *submission;
+        const char *statusResponse;
+        int requests = 0;
+    };
+    auto respond = [](const char *url, CSLConstList, GDALProgressFunc, void *,
+                      CPLHTTPFetchWriteFunc, void *, void *data) -> CPLHTTPResult *
+    {
+        auto &job = *static_cast<Job *>(data);
+        ++job.requests;
+        const char *body = strstr(url, "/submit?") ? job.submission : job.statusResponse;
+        auto *result = static_cast<CPLHTTPResult *>(CPLCalloc(1, sizeof(CPLHTTPResult)));
+        result->pabyData = reinterpret_cast<GByte *>(CPLStrdup(body));
+        result->nDataLen = static_cast<int>(strlen(body));
+        return result;
+    };
+
+    CPLConfigOptionSetter wait("LCP_DOWNLOAD_WAIT", "0", false);
+    CPLConfigOptionSetter attempts("LCP_MAX_DOWNLOAD_TRIES", "2", false);
+    CPLStringList options;
+    options.SetNameValue("PRODUCT", "LF2020_Elev");
+    double bounds[] = {44.0, -113.5, 43.9, -113.6};
+    auto checkFailure = [&](const char *submission, const char *status, int expectedRequests)
+    {
+        Job job{submission, status};
+        BOOST_REQUIRE(CPLHTTPPushFetchCallback(respond, &job));
+        const auto result = lfcFetcher.FetchBoundingBox(bounds, 0, osLcpFile.c_str(), options.List());
+        CPLHTTPPopFetchCallback();
+        BOOST_CHECK_EQUAL(job.requests, expectedRequests);
+        BOOST_CHECK_EQUAL(result, SURF_FETCH_E_TIMEOUT);
+    };
+
+    const char *pending = R"({"status":"Pending","jobId":"test"})";
+    for(const char *body : {R"({"message":"JobId not found.","success":false})",
+                            R"({"status":"Succeeded","outputFile":null})", "", "invalid"})
+        checkFailure(pending, body, 2);
+
+    for(const char *rejected : {R"({"jobId":"test","status":"Pending","success":false})",
+                                R"({"jobId":"test","status":"Pending","success":"false"})"})
+    {
+        checkFailure(rejected, pending, 1);
+        checkFailure(pending, rejected, 2);
+    }
+    checkFailure(R"({"jobId":"test","success":"true"})", R"({"status":"Failed"})", 2);
+}
+
 BOOST_AUTO_TEST_CASE( mackay )
 {
     /*
