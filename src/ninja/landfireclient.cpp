@@ -54,7 +54,16 @@ static bool fetchJobResponse(const char *url, CPLJSONObject &response)
         return false;
 
     response = document.GetRoot();
-    return response.GetType() == CPLJSONObject::Type::Object && response.GetBool("success", true);
+    if(response.GetType() != CPLJSONObject::Type::Object)
+        return false;
+
+    const auto success = response["success"];
+    if(success.GetType() == CPLJSONObject::Type::Unknown)
+        return true;
+    if(success.GetType() == CPLJSONObject::Type::Boolean)
+        return success.ToBool();
+    // GDAL converts any nonempty JSON string, including "false", to true.
+    return success.GetType() == CPLJSONObject::Type::String && EQUAL(success.ToString().c_str(), "true");
 }
 
 LandfireClient::LandfireClient() : SurfaceFetch()
