@@ -65,7 +65,7 @@ test('reject projected, malformed and nonfinite inputs', () => {
     assert.throws(() => decodeWind({geometry: {type: 'Point'}}));
 });
 
-const {FlowGrid} = require('../src/gui/map/js/windFlow.js');
+const {FlowGrid, WindTracer} = require('../src/gui/map/js/windFlow.js');
 
 function flowGrid(direction, speed = 10, count = 4) {
     const field = new WindField();
@@ -115,4 +115,63 @@ test('vector length scales about the cell center without changing the native fie
         });
     }
     assert.deepEqual(field.features, original);
+});
+
+test('particle density scales the zoom-dependent count independently of speed', () => {
+    const tracer = new WindTracer({getContext() {}}, {on() {}});
+    assert.equal(tracer.particleCount(1000, 500, 11), 400);
+    assert.equal(tracer.particleCount(1000, 500, 18), 1800);
+    tracer.density = 0.25;
+    tracer.speed = 3;
+    assert.equal(tracer.particleCount(1000, 500, 11), 100);
+    assert.equal(tracer.particleCount(1000, 500, 18), 450);
+});
+
+test('speed scales travel while sampling intermediate cells and stopping at gaps', () => {
+    const tracer = new WindTracer({getContext() {}}, {on() {}});
+    const wind = {dx: 1, dy: 0, lat: 0};
+    const samples = [];
+    tracer.grid = {sample(x) { samples.push(x); return x < 1 ? wind : null; }};
+    const p = {x: 0, y: 0, wind};
+    tracer.speed = 0.5;
+    assert.ok(tracer.advance(p, 0.2));
+    tracer.speed = 3;
+    assert.equal(tracer.advance(p, 2), false);
+    assert.deepEqual(samples, [0.1, 0.55, 1]);
+});
+
+test('speed raster preserves rotated cell centers, missing cells and calm colors', () => {
+    const field = new WindField();
+    // Increasing row points west and increasing column points north.
+    for (const i of [8, 5, 3, 7, 0, 2, 6, 1]) {
+        const row = Math.floor(i / 3), col = i % 3;
+        const f = arrow(-row, col, 90);
+        f.properties.name = 'Cell ' + (row + 5) + ',' + (col + 8);
+        f.properties.OGR_STYLE = 'c:#12340' + i;
+        if (!i) {
+            f.properties.speed = 0;
+            f.geometry.coordinates = [[0,-0.1], [0,0.1], [-0.1,0], [0,0.1], [0.1,0]];
+        }
+        field.add(f);
+    }
+    const {width, height, pixels, coordinates} = field.speedRaster();
+    assert.deepEqual([width, height], [3, 3]);
+    assert.deepEqual(coordinates, [[-2.5,-0.5], [-2.5,2.5], [0.5,2.5], [0.5,-0.5]]);
+    const pixel = i => Array.from(pixels.slice(i * 4, i * 4 + 4));
+    assert.deepEqual(pixel(0), [18, 52, 6, 255]);
+    assert.deepEqual(pixel(4), [0, 0, 0, 0]);
+    assert.deepEqual(pixel(6), [18, 52, 0, 255]);
+    assert.deepEqual(pixel(8), [18, 52, 2, 255]);
+});
+
+test('raster rejects unlocated cells and unsafe grid extents before allocating pixels', () => {
+    const field = new WindField();
+    field.add(arrow(0, 0, 0));
+    assert.throws(() => field.speedRaster(), /indices/);
+    field.indices[0] = 'Cell 0,0';
+    assert.throws(() => field.speedRaster(), /neighboring/);
+    const f = arrow(1, 1, 0);
+    f.properties.name = 'Cell 999999,999999';
+    field.add(f);
+    assert.throws(() => field.speedRaster(), /size limit/);
 });

@@ -49,9 +49,20 @@
     input[type=range] { min-width: 0; flex: 1; width: 65px; }
     section output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
     .slider { color: var(--muted); font-size: 12px; }
-    .actions { display: flex; gap: 5px; flex-wrap: wrap; }
-    .actions button { padding: 5px 7px; flex: 1; white-space: nowrap; }
-    #modelStatus { color: var(--muted); font-size: 12px; }
+    .result-group { padding: 3px 0 6px; }
+    .result-group h3 { font-size: 12px; color: var(--muted); margin: 0 0 3px; }
+    .result-group .display-row { padding-left: 6px; }
+    .result-group + .result-group { border-top: 1px solid var(--edge); padding-top: 8px; }
+    .display-row { display: flex; justify-content: space-between; align-items: center; }
+    .display-row button { border: 0; padding: 4px 8px; color: var(--heading); }
+    .display-row button::after { content: '+'; }
+    .display-row button[aria-expanded="true"]::after { content: '−'; }
+    .display-options { min-width: 0; margin: 0 0 5px 6px; padding: 0 0 0 10px;
+                       border: 0; border-left: 2px solid var(--edge); }
+    .display-options:disabled label { color: var(--disabled-ink); }
+    .display-options:disabled input { cursor: default; opacity: 0.55; }
+    #clearWind { width: 100%; margin-top: 8px; }
+    #modelStatus, #windRasterStatus, #modelRasterStatus { color: var(--muted); font-size: 12px; }
     #basemap { width: 100%; }
     #extents button { display: grid; place-items: center; color: var(--ink); }
     #extents button:disabled { opacity: 0.38; }
@@ -194,34 +205,95 @@
                 <h2>Observations</h2>
                 <label><input id="stations" type="checkbox">Weather stations</label>
             </section>
-            <section>
+            <section id="simulationResults" hidden>
                 <h2>Simulation results</h2>
-                <label><input id="vectors" type="checkbox" checked disabled>Wind vectors</label>
-                <label class="slider">Opacity
-                    <input id="windOpacity" type="range" min="0" max="100" value="94" disabled aria-label="Vector opacity">
-                    <output id="windPercent" for="windOpacity">94%</output>
-                </label>
-                <label class="slider" title="Adjust simulation and weather model arrows">Thickness
-                    <input id="windThickness" type="range" min="50" max="300" step="10" value="100" disabled aria-label="Wind vector thickness">
-                    <output id="thicknessPercent" for="windThickness">100%</output>
-                </label>
-                <label class="slider" title="Adjust simulation and weather model arrows">Length
-                    <input id="windLength" type="range" min="50" max="300" step="10" value="100" disabled aria-label="Wind vector length">
-                    <output id="lengthPercent" for="windLength">100%</output>
-                </label>
-                <label>Spacing
-                    <select id="spacing" disabled>
-                        <option value="4">Every fourth cell</option>
-                        <option value="2">Every other cell</option>
-                        <option value="1" selected>All cells</option>
-                    </select>
-                </label>
-                <label><input id="particles" type="checkbox" disabled>Particle flow</label>
-                <label><input id="showLegend" type="checkbox" checked disabled>Wind legend</label>
-                <label><input id="model" type="checkbox" disabled>Weather model winds</label>
+                <div class="result-group" id="windResults" role="group" aria-labelledby="windHeading">
+                    <h3 id="windHeading">WindNinja output</h3>
+                    <div class="display-row">
+                        <label><input id="vectors" type="checkbox" checked disabled>Wind vectors</label>
+                        <button aria-controls="vectorsOptions" aria-expanded="false" aria-label="Wind vectors settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="vectorsOptions" aria-label="Wind vectors settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="windOpacity" type="range" min="0" max="100" step="1" value="94" aria-label="Wind vectors opacity">
+                            <output for="windOpacity">94%</output>
+                        </label>
+                        <label class="slider">Thickness
+                            <input id="windThickness" type="range" min="50" max="300" step="10" value="100" aria-label="Wind vectors thickness">
+                            <output for="windThickness">100%</output>
+                        </label>
+                        <label class="slider">Length
+                            <input id="windLength" type="range" min="50" max="300" step="10" value="100" aria-label="Wind vectors length">
+                            <output for="windLength">100%</output>
+                        </label>
+                        <label>Spacing
+                            <select id="spacing">
+                                <option value="4">Every fourth cell</option>
+                                <option value="2">Every other cell</option>
+                                <option value="1" selected>All cells</option>
+                            </select>
+                        </label>
+                    </fieldset>
+                    <div class="display-row">
+                        <label><input id="particles" type="checkbox" disabled>Particle flow</label>
+                        <button aria-controls="particlesOptions" aria-expanded="false" aria-label="Particle flow settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="particlesOptions" aria-label="Particle flow settings" disabled hidden>
+                        <label class="slider">Density
+                            <input id="particleDensity" type="range" min="25" max="300" step="25" value="100" aria-label="Particle flow density">
+                            <output for="particleDensity">100%</output>
+                        </label>
+                        <label class="slider">Speed
+                            <input id="particleSpeed" type="range" min="25" max="300" step="25" value="100" aria-label="Particle flow speed">
+                            <output for="particleSpeed">100%</output>
+                        </label>
+                    </fieldset>
+                    <div class="display-row">
+                        <label><input id="windRaster" type="checkbox" disabled>Wind speed raster</label>
+                        <button aria-controls="windRasterOptions" aria-expanded="false" aria-label="WindNinja speed raster settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="windRasterOptions" aria-label="WindNinja speed raster settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="windRasterOpacity" type="range" min="0" max="100" step="1" value="65" aria-label="WindNinja speed raster opacity">
+                            <output for="windRasterOpacity">65%</output>
+                        </label>
+                    </fieldset>
+                    <div id="windRasterStatus" role="status"></div>
+                </div>
+                <div class="result-group" id="modelResults" role="group" aria-labelledby="modelHeading" hidden>
+                    <h3 id="modelHeading">Weather model data</h3>
+                    <div class="display-row">
+                        <label><input id="model" type="checkbox" disabled>Wind vectors</label>
+                        <button aria-controls="modelOptions" aria-expanded="false" aria-label="Weather model winds settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="modelOptions" aria-label="Weather model winds settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="modelOpacity" type="range" min="0" max="100" step="1" value="100" aria-label="Weather model winds opacity">
+                            <output for="modelOpacity">100%</output>
+                        </label>
+                        <label class="slider">Thickness
+                            <input id="modelThickness" type="range" min="50" max="300" step="10" value="100" aria-label="Weather model winds thickness">
+                            <output for="modelThickness">100%</output>
+                        </label>
+                        <label class="slider">Length
+                            <input id="modelLength" type="range" min="50" max="300" step="10" value="100" aria-label="Weather model winds length">
+                            <output for="modelLength">100%</output>
+                        </label>
+                    </fieldset>
+                    <div class="display-row">
+                        <label><input id="modelRaster" type="checkbox" disabled>Wind speed raster</label>
+                        <button aria-controls="modelRasterOptions" aria-expanded="false" aria-label="Model speed raster settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="modelRasterOptions" aria-label="Model speed raster settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="modelRasterOpacity" type="range" min="0" max="100" step="1" value="65" aria-label="Model speed raster opacity">
+                            <output for="modelRasterOpacity">65%</output>
+                        </label>
+                    </fieldset>
+                    <div id="modelRasterStatus" role="status"></div>
+                </div>
                 <div id="modelStatus" role="status"></div>
-            </section>
-            <section class="actions">
+                <label><input id="showLegend" type="checkbox" checked disabled>Wind legend</label>
                 <button id="clearWind" disabled>Clear results</button>
             </section>
         </div>

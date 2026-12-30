@@ -15,6 +15,10 @@ function startup(preferences) {
         type: 'select-one', options: [{value: 'streets'}, {value: 'none'}], value: 'streets'
     });
     Object.assign(document.getElementById('windOpacity'), {type: 'range', min: 0, max: 100, value: 94});
+    for (const id of ['particleSpeed', 'particleDensity'])
+        Object.assign(document.getElementById(id), {type: 'range', min: 25, max: 300, value: 100});
+    for (const id of ['windRasterOpacity', 'modelRasterOpacity'])
+        Object.assign(document.getElementById(id), {type: 'range', min: 0, max: 100, value: 65});
     document.getElementById('map').clientWidth = 900;
     document.getElementById('layers').offsetWidth = 240;
     document.getElementById('runBar').hidden = true;
@@ -38,7 +42,13 @@ test('only explicit choices survive restart', () => {
     controls.stations.checked = true; // Forced by station selection.
     controls.windOpacity.value = '31';
     controls.windOpacity.input();
+    controls.particleDensity.value = '150';
+    controls.particleDensity.input();
+    controls.particleSpeed.value = '75';
+    controls.particleSpeed.input();
     const next = startup(bridge.saved);
+    assert.equal(next.controls.particleDensity.value, 150);
+    assert.equal(next.controls.particleSpeed.value, 75);
     assert.equal(next.controls.basemap.value, 'none');
     assert.equal(next.controls['fire-active'].checked, true);
     assert.equal(next.controls.stations.checked, false);
@@ -72,4 +82,18 @@ test('startup fits CONUS and discards legacy camera settings even with terrain e
         assert.equal(key in snapshot(), false);
         assert.equal(key in bridge.saved, false);
     }
+});
+
+test('raster visibility and opacity are independent of the arrow layers', () => {
+    const {controls, bridge} = startup({});
+    controls.modelRaster.checked = true;
+    controls.modelRaster.change();
+    controls.windRasterOpacity.value = '42';
+    controls.windRasterOpacity.input();
+    const next = startup(bridge.saved).controls;
+    assert.equal(next.modelRaster.checked, true);
+    assert.equal(next.model.checked, false);
+    assert.equal(next.windRaster.checked, false);
+    assert.equal(next.windRasterOpacity.value, 42);
+    assert.equal(next.modelRasterOpacity.value, 65);
 });

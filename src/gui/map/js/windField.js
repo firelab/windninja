@@ -62,6 +62,70 @@ class WindField {
         return this.features.length;
     }
 
+    cellCenter(index) {
+        const {geometry, properties} = this.features[index];
+        const points = geometry.coordinates[0];
+        const [x, y] = points[0];
+        const [u, v] = points[properties.calm ? 2 : 1];
+        return [(x + u) / 2, (y + v) / 2];
+    }
+
+    speedRaster() {
+        let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+        const cells = this.indices.map(name => {
+            const match = /^Cell (\d+),(\d+)$/.exec(name);
+            if (!match) throw new Error('Missing wind grid indices.');
+            const row = Number(match[1]), col = Number(match[2]);
+            west = Math.min(west, col);
+            east = Math.max(east, col);
+            south = Math.min(south, row);
+            north = Math.max(north, row);
+            return [row, col];
+        });
+        const width = east - west + 1, height = north - south + 1;
+        if (width > 8192 || height > 8192 || width * height > 16777216)
+            throw new Error('Wind grid exceeds the raster preview size limit.');
+
+        // WindNinja rows increase northward. Canvas rows increase downward.
+        const indices = new Int32Array(width * height).fill(-1);
+        const pixels = new Uint8ClampedArray(width * height * 4);
+        cells.forEach(([row, col], index) => {
+            const offset = (north - row) * width + col - west;
+            indices[offset] = index;
+            const rgb = parseInt(this.features[index].properties.color.slice(1), 16);
+            pixels[4 * offset] = rgb >> 16;
+            pixels[4 * offset + 1] = (rgb >> 8) & 255;
+            pixels[4 * offset + 2] = rgb & 255;
+            pixels[4 * offset + 3] = 255;
+        });
+
+        // Extrapolate half a cell past the outer centers using local grid axes.
+        // The nearest valid neighbors also handle clipped or missing corners.
+        const corner = (x, y) => {
+            let best = Infinity, result;
+            cells.forEach(([row, col], index) => {
+                const i = col - west, j = north - row;
+                const dx = x - i, dy = y - j;
+                const distance = dx * dx + dy * dy;
+                if (distance >= best) return;
+                const offset = j * width + i;
+                const sx = i + 1 < width && indices[offset + 1] >= 0 ? 1 : -1;
+                const sy = j + 1 < height && indices[offset + width] >= 0 ? 1 : -1;
+                if (i + sx < 0 || j + sy < 0) return;
+                const across = indices[offset + sx], down = indices[offset + sy * width];
+                if (across < 0 || down < 0) return;
+                const a = this.cellCenter(index), b = this.cellCenter(across), c = this.cellCenter(down);
+                result = a.map((v, k) => v + dx * sx * (b[k] - v) + dy * sy * (c[k] - v));
+                best = distance;
+            });
+            if (!result) throw new Error('Wind grid needs neighboring rows and columns.');
+            return result;
+        };
+        const coordinates = [corner(-0.5, -0.5), corner(width - 0.5, -0.5),
+            corner(width - 0.5, height - 0.5), corner(-0.5, height - 0.5)];
+        return {width, height, pixels, coordinates};
+    }
+
     vectorData(scale) {
         const features = scale === 1 ? this.features : this.features.map(feature => {
             if (feature.properties.calm) return feature;
