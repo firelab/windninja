@@ -98,16 +98,19 @@ QStringList MapBridge::updateRunLabels()
     {
         QVariantMap run = item.toMap();
         const QDateTime utc = run.value("validTimeUtc").toDateTime();
-        QString label = run.value("initialization").toString();
-        if (!label.isEmpty()) label += '\n';
-        if (utc.isValid())
+        QStringList lines;
+        const QString type = run.value("initialization").toString();
+        if(!type.isEmpty())
+            lines.append(type);
+        if(!utc.isValid() || run.value("domainAverage").toBool())
+            lines.append(QFileInfo(run.value("name").toString()).completeBaseName());
+        if(utc.isValid())
         {
             const QDateTime local = utc.toTimeZone(timeZone);
-            label += local.toString("yyyy-MM-dd HH:mm t") +
-                     utc.toString(" (yyyy-MM-dd HH:mm 'UTC')");
+            lines.append(local.toString("yyyy-MM-dd HH:mm t") +
+                         utc.toString(" (yyyy-MM-dd HH:mm 'UTC')"));
         }
-        else
-            label += run.value("name").toString();
+        const QString label = lines.join('\n');
         run["label"] = label;
         item = run;
         labels.append(label);
@@ -268,7 +271,11 @@ void MapBridge::setRuns(const QStringList &files, const QString &units, const QS
                 R"((?:_alpha_[\d.eE+-]+|_non_neutral_stability)?$)");
             const auto match = suffix.match(file.completeBaseName());
             if(match.hasMatch())
-                typeLabel = match.captured(1) == "point" ? tr("Point") : tr("Domain average");
+            {
+                const bool domainAverage = match.captured(1) != "point";
+                run["domainAverage"] = domainAverage;
+                typeLabel = domainAverage ? tr("Domain average") : tr("Point");
+            }
         }
         run["initialization"] = typeLabel;
         const QString model = initialization.value(runs.size());
