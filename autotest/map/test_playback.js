@@ -25,6 +25,8 @@ function picker() {
 test('start with the first run and advance only when rendering has finished', async () => {
     const {runs, ui, timer, loads} = picker();
     assert.deepEqual(loads, [['First', false]]);
+    ui.repeatRuns.onclick();
+    assert.equal(ui.repeatRuns['aria-pressed'], 'false');
     ui.playRuns.onclick();
     assert.equal(timer.size, 0);
     runs.finish();
@@ -40,10 +42,9 @@ test('start with the first run and advance only when rendering has finished', as
     assert.equal(timer.size, 0);
 });
 
-test('repeat wraps, opening the chooser pauses, and replacing runs cancels pending frames', async () => {
+test('playback loops by default, opening the chooser pauses, and replacing runs cancels pending frames', async () => {
     const {runs, ui, timer, loads} = picker();
     runs.finish();
-    ui.repeatRuns.onclick();
     ui.playRuns.onclick();
     for (let i = 0; i < 3; ++i) {
         await timer.tick();

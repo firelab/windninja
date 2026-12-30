@@ -85,7 +85,7 @@ function createRunPicker(load) {
     const play = element('playRuns');
     const repeat = element('repeatRuns');
     let playing = false;
-    let looping = false;
+    let looping = true;
     let timer;
     let runs = [];
     let index = -1;
