@@ -17,7 +17,7 @@ function picker() {
     const document = {addEventListener() {}, createElement: button, getElementById(id) { return ui[id] ??= button(); }};
     const page = viewer(['windPreview'], {document, ...timer});
     const loads = [];
-    const runs = page.createRunPicker((run, playback) => loads.push([run.label, playback]));
+    const runs = page.createRunPicker((run, preserveView) => loads.push([run.label, preserveView]));
     runs.replace([{label: 'First'}, {label: 'Second'}, {label: 'Last'}]);
     return {runs, ui, timer, loads};
 }
@@ -65,4 +65,19 @@ test('playback loops by default, opening the chooser pauses, and replacing runs 
     await timer.tick();
     assert.deepEqual(loads.at(-1), ['New run', false]);
     assert.equal(ui.runBar.hidden, true);
+});
+
+test('only opening a batch fits the map to the wind field', () => {
+    const {runs, ui, loads} = picker();
+    runs.finish();
+    ui.nextRun.onclick();
+    runs.finish();
+    ui.previousRun.onclick();
+    runs.finish();
+    ui.runList.children[2].onclick();
+    runs.finish();
+    ui.playRuns.onclick();
+    assert.deepEqual(loads, [
+        ['First', false], ['Second', true], ['First', true], ['Last', true], ['First', true]
+    ]);
 });
