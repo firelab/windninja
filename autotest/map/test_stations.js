@@ -29,7 +29,7 @@ test('station clicks toggle once during selection, and only inspect history outs
         maplibregl: {Popup: class { remove() {} }},
         stationUrl: () => 'metadata',
         fetch: async url => { calls.push(url); return {ok: true, json: () => ({STATION: metadata})}; },
-        showStationHistory: (map, popup, coordinates, p) => history.push(p.id)
+        showStationHistory: (map, popup, coordinates, p, period) => history.push([p.id, period])
     });
     const selectBox = page.setupStationLayer(map, {features: []}, bridge);
     assert.equal(timer.size, 0);
@@ -53,13 +53,17 @@ test('station clicks toggle once during selection, and only inspect history outs
     assert.deepEqual(choices, [[7, ['B'], false], [7, ['B'], false], [7, ['A'], true]]);
     assert.deepEqual(history, []);
     assert.deepEqual(calls, ['metadata']);
-    bridge.stationSetup = {active: false, revision: 7};
+    const period = {start: 1000, end: 61000};
+    bridge.stationSetup = {active: false, revision: 7, selected: ['B'], period};
     sync();
     assert.equal(ui.stations.checked, false);
     ui.stations.checked = true;
     ui.stations.onchange();
     press();
-    assert.deepEqual(history, ['B']);
+    assert.equal(points[1].properties.color, '#13804b');
+    assert.equal(points[0].properties.color, '#1263bd');
+    click({features: [points[0]]});
+    assert.deepEqual(history, [['B', period], ['A', null]]);
     assert.equal(choices.length, 3);
 });
 
@@ -122,4 +126,47 @@ test('panning invalidates bulk selection even when the next lookup fails', async
     assert.equal(success, false);
     assert.deepEqual(rows, []);
     assert.deepEqual(bridge.stationSetup.selected, ['A']);
+});
+
+test('selected stations wait for a plot choice and request the configured UTC interval', async () => {
+    const requests = [];
+    const node = () => ({
+        children: [], append(...items) { this.children.push(...items); },
+        remove() {}, appendChild(child) { this.append(child); },
+        setAttribute(name, value) { this[name] = value; }
+    });
+    const popup = {
+        remove() {}, setLngLat() { return this; }, addTo() {}, once() {},
+        setDOMContent(panel) { this.panel = panel; return this; }
+    };
+    const page = viewer(['stationUrl', 'stationHistory'], {
+        document: {createElement: node, createElementNS: node},
+        fetch: async url => {
+            requests.push(new URL(url).searchParams);
+            return {ok: true, json: () => ({STATION: [{OBSERVATIONS: observations}]})};
+        }
+    });
+    const start = Date.parse('2025-03-09T08:59:00Z');
+    const end = start + 60000;
+    const open = period => page.showStationHistory({}, popup, [], {id: 'A'}, period);
+    const observations = {
+        date_time: [start - 1, start, end, end + 1].map(t => new Date(t).toISOString()),
+        wind_speed_set_1: [1, 2, 3, 4]
+    };
+    open({start, end});
+    assert.equal(requests.length, 0);
+    await popup.panel.children.at(-1).children[1].onclick();
+    assert.equal(requests[0].get('start'), '202503090859');
+    assert.equal(requests[0].get('end'), '202503090900');
+    assert.equal(requests[0].has('recent'), false);
+    const chart = popup.panel.children[3].children[0];
+    const dots = chart.children.filter(child => child.cx !== undefined);
+    assert.deepEqual(dots.map(dot => dot.cx), [32, 184]);
+    open({});
+    const buttons = popup.panel.children.at(-1).children;
+    assert.equal(buttons[1].disabled, true);
+    await buttons[0].onclick();
+    await open(null);
+    assert.equal(requests[1].get('recent'), '1440');
+    assert.equal(requests[2].get('recent'), '1440');
 });

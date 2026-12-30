@@ -11,7 +11,7 @@ const stationCharts = [
 
 const stationDay = 24 * 60 * 60 * 1000;
 
-function stationPoints(observations, chart, end) {
+function stationPoints(observations, chart, end, start = end - stationDay) {
     // Synoptic aligns each sensor array with date_time. Prefer the primary
     // sensor and use another set only if the first has no usable readings.
     const keys = Object.keys(observations).filter(k => k.startsWith(chart.key + '_set_')).sort();
@@ -24,14 +24,14 @@ function stationPoints(observations, chart, end) {
             if (chart.key !== 'air_temp' && value < 0) return;
             if (chart.max && value > chart.max) return;
             const time = Date.parse(observations.date_time?.[i]);
-            if (time >= end - stationDay && time <= end) points.push({time, value});
+            if (time >= start && time <= end) points.push({time, value});
         });
         if (points.length) return points;
     }
     return [];
 }
 
-function stationScatter(chart, points, end) {
+function stationScatter(chart, points, start, end, simulation) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 196 100');
     svg.setAttribute('role', 'img');
@@ -55,12 +55,18 @@ function stationScatter(chart, points, end) {
         draw('line', {x1: 32, x2: 184, y1: y, y2: y, stroke: '#cedce2'});
         draw('text', {x: 27, y: y + 4, 'text-anchor': 'end'}, label);
     }
-    for (const [x, label] of [[32, '−24h'], [108, '−12h'], [184, 'Now']]) {
+    const tick = time => {
+        const iso = new Date(time).toISOString();
+        return end - start >= 2 * stationDay ? iso.slice(5, 10) : iso.slice(11, 16);
+    };
+    const labels = simulation ? [start, (start + end) / 2, end].map(tick) : ['−24h', '−12h', 'Now'];
+    for (const [i, label] of labels.entries()) {
+        const x = 32 + 76 * i;
         draw('line', {x1: x, x2: x, y1: 24, y2: 78, stroke: '#e3ebef'});
-        draw('text', {x, y: 94, 'text-anchor': 'middle'}, label);
+        draw('text', {x, y: 94, 'text-anchor': i === 2 ? 'end' : 'middle'}, label);
     }
     for (const {time, value} of points) {
-        const cx = 184 - 152 * (end - time) / stationDay;
+        const cx = 184 - 152 * (end - time) / (end - start);
         const cy = 78 - 54 * (value - low) / (high - low);
         const dot = draw('circle', {cx, cy, r: points.length > 100 ? 1.6 : 2.4, fill: chart.color});
         const utc = new Date(time).toISOString().slice(0, 16).replace('T', ' ');
@@ -69,7 +75,7 @@ function stationScatter(chart, points, end) {
     return svg;
 }
 
-async function showStationHistory(map, popup, coordinates, station) {
+function showStationHistory(map, popup, coordinates, station, period) {
     const panel = document.createElement('div');
     panel.className = 'station-history';
     const title = document.createElement('strong');
@@ -79,30 +85,54 @@ async function showStationHistory(map, popup, coordinates, station) {
         station.status].filter(Boolean).join(' · ');
     const message = document.createElement('div');
     message.setAttribute('role', 'status');
-    message.textContent = 'Loading the last 24 hours…';
     const grid = document.createElement('div');
     grid.className = 'station-charts';
     panel.append(title, metadata, message, grid);
     popup.remove();
     popup.setLngLat(coordinates).setDOMContent(panel).addTo(map);
+    const plot = range => {
+        choices.remove();
+        return loadStationHistory(popup, coordinates, station.id, message, grid, range);
+    };
+    const choices = document.createElement('div');
+    if (!period) return plot();
+    choices.className = 'station-choices';
+    const recent = document.createElement('button');
+    recent.textContent = 'Plot last 24 hours';
+    recent.onclick = () => plot();
+    const simulation = document.createElement('button');
+    simulation.textContent = 'Plot simulation period';
+    simulation.disabled = !(period.end > period.start);
+    simulation.onclick = () => plot(period);
+    if (simulation.disabled) message.textContent = 'Check the times in Point Initialization.';
+    choices.append(recent, simulation);
+    panel.append(choices);
+    popup.setLngLat(coordinates);
+}
+
+async function loadStationHistory(popup, coordinates, id, message, grid, period) {
+    const utc = time => new Date(time).toISOString().slice(0, 16).replace('T', ' ');
+    const label = period ? utc(period.start) + ' – ' + utc(period.end) + ' UTC' : 'Last 24 hours';
+    message.textContent = label + ' · Loading observations…';
     const controller = new AbortController();
     popup.once('close', () => controller.abort());
     try {
-        const response = await fetch(stationHistoryUrl(station.id), {signal: controller.signal});
+        const response = await fetch(stationHistoryUrl(id, period), {signal: controller.signal});
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (controller.signal.aborted) return;
         const code = Number(data.SUMMARY?.RESPONSE_CODE);
         if (code && code !== 1 && code !== 2) throw new Error();
         const observations = data.STATION?.[0]?.OBSERVATIONS || {};
-        const end = Date.now();
-        const series = stationCharts.map(chart => stationPoints(observations, chart, end));
+        const end = period ? period.end : Date.now();
+        const start = period ? period.start : end - stationDay;
+        const series = stationCharts.map(chart => stationPoints(observations, chart, end, start));
         if (!series.some(points => points.length)) {
-            message.textContent = 'No readings in the last 24 hours.';
+            message.textContent = label + ' · No readings.';
             return;
         }
-        message.textContent = 'Last 24 hours · Hover over a point for its UTC time and value';
-        stationCharts.forEach((chart, i) => grid.appendChild(stationScatter(chart, series[i], end)));
+        message.textContent = label + ' · Hover over a point for its UTC time and value';
+        stationCharts.forEach((chart, i) => grid.appendChild(stationScatter(chart, series[i], start, end, period)));
         // Recalculate the popup anchor once the charts have a height.
         popup.setLngLat(coordinates);
     } catch (error) {

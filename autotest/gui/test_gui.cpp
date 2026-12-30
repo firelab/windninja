@@ -455,6 +455,7 @@ private slots:
     ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
     QVERIFY(bridge.stationSetup()["active"].toBool());
     QCOMPARE(ui.stationTable->rowCount(), 2);
+    QCOMPARE(bridge.stationSetup()["selected"].toStringList().size(), 2);
     QVERIFY(!ui.stationAll->isEnabled());
     ui.stationSource->setCurrentIndex(1);
     QVERIFY(!bridge.stationSetup()["active"].toBool());
@@ -487,6 +488,8 @@ private slots:
     QCOMPARE(point.setLocalFiles({legacy}), QString());
     QCOMPARE(ui.weatherStationDataTimestepsSpinBox->value(), 1);
     QVERIFY(!ui.weatherStationDataTimestepsSpinBox->isEnabled());
+    QCOMPARE(ui.stationStepMethod->currentIndex(), 1);
+    QVERIFY(!ui.stationStepMethod->isEnabled());
     checkArmy();
 
     QTemporaryDir dir;
@@ -507,6 +510,10 @@ private slots:
     QCOMPARE(ui.weatherStationDataStartDateTimeEdit->time(), QTime(14, 0));
     QCOMPARE(ui.weatherStationDataEndDateTimeEdit->time(), QTime(15, 0));
     QCOMPARE(ui.weatherStationDataTimestepsSpinBox->value(), 2);
+    QCOMPARE(ui.stationStepMethod->currentIndex(), 0);
+    ui.stationStepHours->setValue(2);
+    QCOMPARE(point.simulationTimes().size(), 2);
+    QCOMPARE(point.simulationTimes().first().secsTo(point.simulationTimes().last()), 3600);
     QVERIFY(!point.setLocalFiles({legacy, paths.first()}).isEmpty());
     QCOMPARE(ui.localStationList->count(), 2);
     checkArmy();
@@ -523,6 +530,33 @@ private slots:
     ui.pointInitializationGroupBox->setChecked(true);
     auto *steps = ui.weatherStationDataTimestepsSpinBox;
     auto *end = ui.weatherStationDataEndDateTimeEdit;
+    auto *start = ui.weatherStationDataStartDateTimeEdit;
+    QCOMPARE(ui.stationStepMethod->currentIndex(), 0);
+    QCOMPARE(ui.stationStepHours->value(), 1);
+    QVERIFY(!steps->isEnabled());
+    start->setDateTime(QDateTime(QDate(2025, 5, 20), QTime(8, 0), Qt::UTC));
+    end->setDateTime(start->dateTime().addSecs(7 * 3600));
+    const auto &times = point.simulationTimes();
+    QCOMPARE(times.size(), 8);
+    ui.stationStepHours->setValue(2);
+    QCOMPARE(times.size(), 5);
+    QCOMPARE(times.first().secsTo(times.last()), 8 * 3600);
+    QCOMPARE(end->time(), QTime(15, 0));
+    QVERIFY(ui.stationTimeSummary->text().contains("16:00"));
+    QCOMPARE(bridge.stationSetup()["period"].toMap()["end"].toLongLong(), times.last().toMSecsSinceEpoch());
+    QVERIFY(steps->isHidden());
+    QVERIFY(!ui.stationStepHours->isHidden());
+    QCOMPARE(ui.stationStepMethod->toolTip(), ui.stationStepHours->toolTip());
+    ui.stationStepMethod->setCurrentIndex(1);
+    QVERIFY(!steps->isHidden());
+    QVERIFY(ui.stationStepHours->isHidden());
+    QCOMPARE(ui.stationStepMethod->toolTip(), steps->toolTip());
+    QVERIFY(steps->isEnabled());
+    QVERIFY(!ui.stationStepHours->isEnabled());
+    steps->setValue(3);
+    QCOMPARE(times.size(), 3);
+    QCOMPARE(times.first().secsTo(times[1]), 3 * 3600 + 1800);
+    QCOMPARE(times.first().secsTo(times.last()), 7 * 3600);
     // Across spring forward these two wall times are one minute apart.
     ui.weatherStationDataStartDateTimeEdit->setDateTime(
         QDateTime(QDate(2025, 3, 9), QTime(1, 59), Qt::UTC));
@@ -531,10 +565,17 @@ private slots:
     QVERIFY(!state.isStationTimeValid);
     steps->setValue(2);
     QVERIFY(state.isStationTimeValid);
+    const auto period = [&]
+    { return bridge.stationSetup()["period"].toMap(); };
+    const auto first = period()["start"].toLongLong();
+    QCOMPARE(period()["end"].toLongLong() - first, 60000LL);
     end->setTime(QTime(1, 30));
+    QVERIFY(period().isEmpty());
     QVERIFY(!state.isStationTimeValid);
     steps->setValue(1);
     QVERIFY(!end->isEnabled());
+    QCOMPARE(period()["start"].toLongLong(), first - 43200000LL);
+    QCOMPARE(period()["end"].toLongLong(), first + 43200000LL);
     QVERIFY(state.isStationTimeValid);
     ui.pointInitializationGroupBox->setChecked(false);
   }
