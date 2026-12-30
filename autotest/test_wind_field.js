@@ -96,3 +96,23 @@ test('flow blends components across north and skips missing and stationary patch
     assert.equal(flowGrid(() => 90, 5, 3).sample(0.5, 0.5), null);
     assert.equal(flowGrid(() => 90, 0).patches.length, 0);
 });
+
+test('vector length scales about the cell center without changing the native field', () => {
+    const field = new WindField();
+    field.add(arrow(-110, 45, 315));
+    const calm = arrow(0, 0, 0, 0);
+    calm.geometry.coordinates = [[0,-1], [0,1], [-1,0], [0,1], [1,0]];
+    field.add(calm);
+    const original = structuredClone(field.features);
+    for (const scale of [2, 0.5, 1]) {
+        const [line, square] = field.vectorData(scale).features;
+        assert.deepEqual(square, original[1]);
+        assert.deepEqual(line.properties, original[0].properties);
+        const expected = original[0].geometry.coordinates.flat();
+        line.geometry.coordinates.flat().forEach(([x, y], i) => {
+            assert.ok(Math.abs(x + 110 - (expected[i][0] + 110) * scale) < 1e-12);
+            assert.ok(Math.abs(y - 45 - (expected[i][1] - 45) * scale) < 1e-12);
+        });
+    }
+    assert.deepEqual(field.features, original);
+});

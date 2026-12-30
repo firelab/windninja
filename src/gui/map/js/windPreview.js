@@ -232,7 +232,7 @@ function restoreMapPreferences(bridge) {
     // Track explicit choices separately from controls temporarily forced by a run or station selection.
     for (const id of ['basemap', 'boundary', 'showDem', 'demOpacity', 'terrain', 'scale',
         'fire-active', 'fire-recent', 'fire-modis', 'fire-viirs', 'stations', 'vectors',
-        'windOpacity', 'windThickness', 'spacing', 'particles', 'showLegend', 'model']) {
+        'windOpacity', 'windThickness', 'windLength', 'spacing', 'particles', 'showLegend', 'model']) {
         const control = element(id);
         const value = saved[id];
         const checkbox = control.type === 'checkbox';
@@ -365,11 +365,18 @@ function mapPadding(margin) {
 
 // Only read the paired initialization archive on demand. Keep its source
 // available across visibility changes, but discard it when the run changes.
+function vectorData(field) {
+    return field.vectorData(Number(element('windLength').value) / 100);
+}
+
 function setupModelWinds(map, popup, widths) {
     const toggle = element('model');
     const status = element('modelStatus');
     const empty = {type: 'FeatureCollection', features: []};
     let current;
+    element('windLength').addEventListener('change', () => {
+        if (current?.field) map.getSource('model-wind').setData(vectorData(current.field));
+    });
     map.addSource('model-wind', {type: 'geojson', tolerance: 0, data: empty});
     map.addLayer({id: 'model-arrows', type: 'line', source: 'model-wind',
         layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'},
@@ -395,7 +402,8 @@ function setupModelWinds(map, popup, widths) {
             if (run !== current) return;
             const aboveScale = applyWindScale(field.features, run.rows);
             run.note = aboveScale ? 'Speeds above the legend maximum use the highest color.' : '';
-            await map.getSource('model-wind').setData({type: 'FeatureCollection', features: field.features}, true);
+            run.field = field;
+            await map.getSource('model-wind').setData(vectorData(field), true);
             if (run !== current) return;
             run.loaded = true;
             update();
@@ -459,6 +467,7 @@ function startMap() {
     const vectors = element('vectors');
     const opacity = element('windOpacity');
     const thickness = element('windThickness');
+    const windLength = element('windLength');
     const spacing = element('spacing');
     const showLegend = element('showLegend');
     const legend = element('legend');
@@ -469,7 +478,7 @@ function startMap() {
 
     function updateVectors() {
         const visible = vectors.checked;
-        thickness.disabled = !field;
+        thickness.disabled = windLength.disabled = !field;
         opacity.disabled = spacing.disabled = !field || !visible;
         for (const id of ['wind-halo', 'arrows'])
             map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
@@ -524,7 +533,7 @@ function startMap() {
             if (revision !== loadRevision) return;
             popup.remove();
             // MapLibre's second argument requests completion of the worker update.
-            const windReady = map.getSource('wind').setData({type: 'FeatureCollection', features: next.field.features}, true);
+            const windReady = map.getSource('wind').setData(vectorData(next.field), true);
             field = next.field;
             element('particles').disabled = false;
             updateFlow();
@@ -617,6 +626,13 @@ function startMap() {
             for (const [id, width] of Object.entries(scaled))
                 map.setPaintProperty(id, 'line-width', width);
         };
+        windLength.oninput = () => {
+            element('lengthPercent').textContent = windLength.value + '%';
+        };
+        // Rebuild the full GeoJSON only when the slider position is committed.
+        windLength.onchange = () => {
+            if (field) map.getSource('wind').setData(vectorData(field));
+        };
         spacing.onchange = event => {
             const stride = Number(event.target.value);
             for (const id of ['wind-halo', 'arrows']) {
@@ -631,6 +647,7 @@ function startMap() {
             setModel = setupModelWinds(map, popup, widths);
             opacity.oninput();
             thickness.oninput();
+            windLength.oninput();
             spacing.onchange({target: spacing});
             updateVectors();
             setupFireLayers(map, popup);

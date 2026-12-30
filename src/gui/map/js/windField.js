@@ -62,6 +62,20 @@ class WindField {
         return this.features.length;
     }
 
+    vectorData(scale) {
+        const features = scale === 1 ? this.features : this.features.map(feature => {
+            if (feature.properties.calm) return feature;
+            const [[tail, tip], [left, , right]] = feature.geometry.coordinates;
+            const x = (tail[0] + tip[0]) / 2;
+            const y = (tail[1] + tip[1]) / 2;
+            const resize = ([lon, lat]) => [x + (lon - x) * scale, y + (lat - y) * scale];
+            const end = resize(tip);
+            const coordinates = [[resize(tail), end], [resize(left), end, resize(right)]];
+            return {...feature, geometry: {type: 'MultiLineString', coordinates}};
+        });
+        return {type: 'FeatureCollection', features};
+    }
+
     add(feature) {
         const line = decodeWind(feature);
         this.features.push(line);
