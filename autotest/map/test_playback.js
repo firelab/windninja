@@ -81,3 +81,33 @@ test('only opening a batch fits the map to the wind field', () => {
         ['First', false], ['Second', true], ['First', true], ['Last', true], ['First', true]
     ]);
 });
+
+test('weather model controls follow the selected run and hide on clear or load failure', async () => {
+    const ui = {};
+    const document = {getElementById(id) {
+        return ui[id] ??= {id, checked: false, value: '100', nextElementSibling: {}};
+    }};
+    const page = viewer(['windPreview', 'windLegend'], {document});
+    const map = {
+        addSource() {}, addLayer() {}, on() {}, setPaintProperty() {}, setLayoutProperty() {},
+        getLayer() {}, getSource() { return {setData() {}}; }
+    };
+    const setModel = page.setupModelWinds(map, {remove() {}});
+    const paired = {modelUrl: 'model.fgbz'};
+    const legend = {rows: [{high: 10}]};
+    setModel({}, legend);
+    assert.ok(ui.modelResults.hidden);
+    setModel(paired, legend);
+    assert.equal(ui.modelResults.hidden, false);
+    setModel(paired, {recorded: true, rows: legend.rows});
+    assert.ok(ui.modelResults.hidden);
+    page.readRunArchive = async () => { throw new Error('Missing archive'); };
+    setModel(paired, legend);
+    ui.model.checked = true;
+    await ui.model.onchange();
+    assert.ok(ui.modelResults.hidden);
+    assert.match(ui.modelStatus.textContent, /Missing archive/);
+    setModel(null);
+    assert.ok(ui.modelResults.hidden);
+    assert.equal(ui.modelStatus.textContent, '');
+});

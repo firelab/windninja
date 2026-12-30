@@ -334,6 +334,12 @@ function setupStationLayer(map, empty, bridge) {
     };
 }
 
+function firstWindLayer(map) {
+    if (map.getLayer('modelRaster')) return 'modelRaster';
+    if (map.getLayer('windRaster')) return 'windRaster';
+    return 'wind-halo';
+}
+
 function setupDemOverlay(map, bridge) {
     const toggle = element('showDem');
     const status = element('demStatus');
@@ -359,7 +365,7 @@ function setupDemOverlay(map, bridge) {
         // Keep wind vectors above the DEM and the selected basemap below it.
         map.addSource('dem-image', {type: 'image', url: image.url, coordinates: image.corners});
         map.addLayer({id: 'dem-image', type: 'raster', source: 'dem-image',
-            paint: {'raster-opacity': Number(opacity.value) / 100, 'raster-fade-duration': 0}}, 'wind-halo');
+            paint: {'raster-opacity': Number(opacity.value) / 100, 'raster-fade-duration': 0}}, firstWindLayer(map));
         toggle.onchange();
         status.textContent += ' · Dark to light: low to high elevation';
     });
