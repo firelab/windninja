@@ -6272,7 +6272,7 @@ Single Step: Writes a KML of weather station data</string>
      <normaloff>:/folder_page.png</normaloff>:/folder_page.png</iconset>
    </property>
    <property name="text">
-    <string>Load Map Visualization</string>
+    <string>Load Previous Run</string>
    </property>
   </action>
  </widget>

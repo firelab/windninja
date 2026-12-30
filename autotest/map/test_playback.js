@@ -64,6 +64,11 @@ test('playback loops by default, opening the chooser pauses, and replacing runs 
     runs.replace([{label: 'New run'}]);
     await timer.tick();
     assert.deepEqual(loads.at(-1), ['New run', false]);
+    assert.equal(ui.runBar.hidden, false);
+    runs.finish();
+    assert.equal(ui.run.disabled, true);
+    assert.equal(ui.runName.textContent, 'New run');
+    runs.replace([]);
     assert.equal(ui.runBar.hidden, true);
 });
 
