@@ -2763,13 +2763,7 @@ Single Step: Writes a KML of weather station data</string>
                        </sizepolicy>
                       </property>
                       <property name="title">
-                       <string>Select Specific Time Steps</string>
-                      </property>
-                      <property name="checkable">
-                       <bool>true</bool>
-                      </property>
-                      <property name="checked">
-                       <bool>false</bool>
+                       <string>Time Steps</string>
                       </property>
                       <layout class="QVBoxLayout" name="verticalLayout_45">
                        <property name="leftMargin">
