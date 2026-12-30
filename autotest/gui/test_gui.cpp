@@ -169,9 +169,16 @@ private slots:
           QVERIFY(!batch[0].toMap().contains("modelUrl"));
           QCOMPARE(batch[1].toMap()["url"].toUrl(), QUrl::fromLocalFile(wind));
           QCOMPARE(batch[1].toMap()["modelUrl"].toUrl(), QUrl::fromLocalFile(raw));
-          QCOMPARE(batch[2].toMap()["label"].toString(), QString("ridge_point_270_10_100m.fgbz\nDomain average"));
+          QCOMPARE(batch[2].toMap()["label"].toString(), QString("Domain average\nridge_point_270_10_100m"));
           QVERIFY(!batch[2].toMap().contains("modelUrl"));
       }
+      const auto untimed = dir.filePath("ridge.v2_point_100m.fgbz");
+      archive(untimed, "{}");
+      map.loadPreviousRuns({untimed});
+      const auto pointRun = ready.takeFirst().first().toList().first().toMap();
+      QCOMPARE(pointRun["label"].toString(), QString("Point\nridge.v2_point_100m"));
+      QCOMPARE(pointRun["name"].toString(), QString("ridge.v2_point_100m.fgbz"));
+
       const QStringList domains{"ridge_270_10_11-02-2025_0100_100m.fgbz", "ridge_090_20_11-02-2025_0100_100m.fgbz"};
       QStringList paths;
       for(const auto &name : domains)
@@ -183,7 +190,7 @@ private slots:
       const auto batch = ready.takeFirst().first().toList();
       QCOMPARE(batch.size(), domains.size());
       for(int i = 0; i < domains.size(); ++i)
-          QVERIFY(batch[i].toMap()["label"].toString().startsWith(domains[i] + "\nDomain average · 2025-11-02 07:00"));
+          QVERIFY(batch[i].toMap()["label"].toString().startsWith("Domain average\n" + domains[i].chopped(5) + "\n2025-11-02 07:00"));
       const auto distant = dir.filePath("distant_11-02-2025_0100_100m.fgbz");
       archive(distant, weather, -105);
       map.loadPreviousRuns({distant});

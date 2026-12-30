@@ -98,22 +98,19 @@ QStringList MapBridge::updateRunLabels()
     {
         QVariantMap run = item.toMap();
         const QDateTime utc = run.value("validTimeUtc").toDateTime();
-        QString label = run.value("initialization").toString();
-        const bool domainAverage = run.value("domainAverage").toBool();
-        if(domainAverage)
-            label = run.value("name").toString() + '\n' + label;
-        else if(!label.isEmpty())
-            label += '\n';
-        if (utc.isValid())
+        QStringList lines;
+        const QString type = run.value("initialization").toString();
+        if(!type.isEmpty())
+            lines.append(type);
+        if(!utc.isValid() || run.value("domainAverage").toBool())
+            lines.append(QFileInfo(run.value("name").toString()).completeBaseName());
+        if(utc.isValid())
         {
-            if(domainAverage)
-                label += " · ";
             const QDateTime local = utc.toTimeZone(timeZone);
-            label += local.toString("yyyy-MM-dd HH:mm t") +
-                     utc.toString(" (yyyy-MM-dd HH:mm 'UTC')");
+            lines.append(local.toString("yyyy-MM-dd HH:mm t") +
+                         utc.toString(" (yyyy-MM-dd HH:mm 'UTC')"));
         }
-        else if(!domainAverage)
-            label += run.value("name").toString();
+        const QString label = lines.join('\n');
         run["label"] = label;
         item = run;
         labels.append(label);
