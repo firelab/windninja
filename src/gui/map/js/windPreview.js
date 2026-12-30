@@ -141,6 +141,7 @@ function createRunPicker(load) {
         close();
         list.children[index]?.removeAttribute('aria-current');
         index = -1;
+        bar.hidden = runs.length < 2;
         update(false);
     }
 

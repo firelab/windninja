@@ -49,6 +49,8 @@
 #include <QJsonObject>
 #include <cpl_vsi.h>
 #include <gdal_utils.h>
+#include <ogr_api.h>
+#include <optional>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -126,6 +128,26 @@ static bool isRawModel(const QFileInfo &file, const QString &model)
     return !model.isEmpty() && base.startsWith(model) && stamp.match(base.mid(model.size())).hasMatch();
 }
 
+static std::optional<OGREnvelope> windExtent(const QString &path)
+{
+    const QByteArray archive = "/vsizip/{" + path.toUtf8() + "}/";
+    const CPLStringList entries(VSIReadDir(archive.constData()));
+    for(int i = 0; i < entries.size(); ++i)
+    {
+        const QByteArray member(entries[i]);
+        if(!member.endsWith(".fgb"))
+            continue;
+        const char *drivers[] = {"FlatGeobuf", nullptr};
+        std::unique_ptr<void, decltype(&GDALClose)> data(
+            GDALOpenEx((archive + member).constData(), GDAL_OF_VECTOR, drivers, nullptr, nullptr), GDALClose);
+        const auto layer = data ? GDALDatasetGetLayer(data.get(), 0) : nullptr;
+        OGREnvelope bounds;
+        if(layer && OGR_L_GetExtent(layer, &bounds, false) == OGRERR_NONE)
+            return bounds;
+    }
+    return std::nullopt;
+}
+
 void MapBridge::loadPreviousRuns(const QStringList &files)
 {
     // Raw and downscaled archives share legend metadata. Only the raw filename
@@ -171,6 +193,23 @@ void MapBridge::loadPreviousRuns(const QStringList &files)
         }
     }
 
+    // The raw filename omits the DEM. Its padded WGS84 grid should cover
+    // the simulation center even when snapping shifts the outermost cells.
+    for(auto &[key, group] : groups)
+    {
+        if(group.models.size() != 1 || group.simulations.isEmpty())
+            continue;
+        const auto raw = windExtent(group.models.first());
+        group.simulations.removeIf([&](const QString &path)
+                                   {
+            if (!raw) return true;
+            const auto bounds = windExtent(path);
+            if (!bounds) return true;
+            const double x = (bounds->MinX + bounds->MaxX) / 2;
+            const double y = (bounds->MinY + bounds->MaxY) / 2;
+            return !(raw->MinX <= x && x <= raw->MaxX && raw->MinY <= y && y <= raw->MaxY); });
+    }
+
     QStringList simulations, models;
     for(const auto &path : files)
     {
@@ -182,16 +221,16 @@ void MapBridge::loadPreviousRuns(const QStringList &files)
             const auto &group = groups.at(it.value());
             if(group.models.size() == 1)
             {
-                if(group.models.first() != simulation)
+                if(group.simulations.contains(simulation))
                     model = group.models.first();
-                else if(group.simulations.size() == 1)
+                else if(group.models.first() == simulation && group.simulations.size() == 1)
                 {
                     model = simulation;
                     simulation = group.simulations.first();
                 }
-                else if(std::any_of(group.simulations.cbegin(), group.simulations.cend(),
-                                    [&](const QString &candidate)
-                                    { return selected.contains(candidate); }))
+                else if(group.models.first() == simulation && std::any_of(group.simulations.cbegin(), group.simulations.cend(),
+                                                                          [&](const QString &candidate)
+                                                                          { return selected.contains(candidate); }))
                     continue;
             }
         }
@@ -224,12 +263,12 @@ void MapBridge::setRuns(const QStringList &files, const QString &units, const QS
             typeLabel = tr("%1 (raw)").arg(weather);
         else if(weather.isEmpty())
         {
-            static const QRegularExpression point(R"(_point_(?=\d))");
-            static const QRegularExpression domain(R"(_\d+_\d+_\d)");
-            if(file.completeBaseName().contains(point))
-                typeLabel = tr("Point");
-            else if(file.completeBaseName().contains(domain))
-                typeLabel = tr("Domain average");
+            static const QRegularExpression suffix(
+                R"(_(point|\d+_\d+)_(?:\d{2}-\d{2}-\d{4}_\d{4}(?:[+-]\d{4})?_)?\d+(?:ft|m|mi|km|ftx10|mx10))"
+                R"((?:_alpha_[\d.eE+-]+|_non_neutral_stability)?$)");
+            const auto match = suffix.match(file.completeBaseName());
+            if(match.hasMatch())
+                typeLabel = match.captured(1) == "point" ? tr("Point") : tr("Domain average");
         }
         run["initialization"] = typeLabel;
         const QString model = initialization.value(runs.size());
