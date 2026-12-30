@@ -67,6 +67,7 @@ public:
     QVariantMap setup() const { return mapSetup; }
 
     void setTimeZone(const QString &id);
+    void loadPreviousRuns(const QStringList &files);
     void setRuns(const QStringList &files, const QString &units = {}, const QStringList &initialization = {});
     void setDemCorners(const double *corners, const QSizeF &sizeMeters);
     void setDrawing(bool drawing);

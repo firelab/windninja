@@ -98,7 +98,7 @@ function createRunPicker(load) {
     function update(loading) {
         previous.disabled = loading || index <= 0;
         next.disabled = loading || index < 0 || index === runs.length - 1;
-        button.disabled = loading;
+        button.disabled = loading || runs.length < 2;
         const label = list.children[index]?.textContent || 'Select a timestep';
         element('runName').textContent = label;
         button.title = label;
@@ -141,6 +141,7 @@ function createRunPicker(load) {
         close();
         list.children[index]?.removeAttribute('aria-current');
         index = -1;
+        bar.hidden = runs.length < 2;
         update(false);
     }
 
@@ -189,7 +190,8 @@ function createRunPicker(load) {
     function replace(batch) {
         reset();
         runs = batch;
-        bar.hidden = runs.length < 2;
+        bar.hidden = runs.length === 0;
+        bar.setAttribute('data-single', String(runs.length === 1));
         list.replaceChildren();
         runs.forEach((run, i) => {
             const option = document.createElement('button');

@@ -35,7 +35,12 @@
 #include <QUrl>
 #include <QtMath>
 #include <cpl_string.h>
+#include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
+#include <QSet>
+#include <map>
+#include <tuple>
 #include <QDateTime>
 #include <QPointer>
 #include <QWebEnginePage>
@@ -44,6 +49,8 @@
 #include <QJsonObject>
 #include <cpl_vsi.h>
 #include <gdal_utils.h>
+#include <ogr_api.h>
+#include <optional>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -91,7 +98,7 @@ QStringList MapBridge::updateRunLabels()
     {
         QVariantMap run = item.toMap();
         const QDateTime utc = run.value("validTimeUtc").toDateTime();
-        QString label = run.value("weatherModel").toString();
+        QString label = run.value("initialization").toString();
         if (!label.isEmpty()) label += '\n';
         if (utc.isValid())
         {
@@ -100,12 +107,140 @@ QStringList MapBridge::updateRunLabels()
                      utc.toString(" (yyyy-MM-dd HH:mm 'UTC')");
         }
         else
-            label += tr("Run %1").arg(labels.size() + 1);
+            label += run.value("name").toString();
         run["label"] = label;
         item = run;
         labels.append(label);
     }
     return labels;
+}
+
+static QDateTime validTime(const QJsonObject &metadata)
+{
+    const QString timestamp = metadata.value("validTimeUtc").toString();
+    return timestamp.endsWith('Z') ? QDateTime::fromString(timestamp, Qt::ISODate).toUTC() : QDateTime{};
+}
+
+static bool isRawModel(const QFileInfo &file, const QString &model)
+{
+    static const QRegularExpression stamp(R"(^-\d{2}-\d{2}-\d{4}_\d{4}$)");
+    const QString base = file.completeBaseName();
+    return !model.isEmpty() && base.startsWith(model) && stamp.match(base.mid(model.size())).hasMatch();
+}
+
+static std::optional<OGREnvelope> windExtent(const QString &path)
+{
+    const QByteArray archive = "/vsizip/{" + path.toUtf8() + "}/";
+    const CPLStringList entries(VSIReadDir(archive.constData()));
+    for(int i = 0; i < entries.size(); ++i)
+    {
+        const QByteArray member(entries[i]);
+        if(!member.endsWith(".fgb"))
+            continue;
+        const char *drivers[] = {"FlatGeobuf", nullptr};
+        std::unique_ptr<void, decltype(&GDALClose)> data(
+            GDALOpenEx((archive + member).constData(), GDAL_OF_VECTOR, drivers, nullptr, nullptr), GDALClose);
+        const auto layer = data ? GDALDatasetGetLayer(data.get(), 0) : nullptr;
+        OGREnvelope bounds;
+        if(layer && OGR_L_GetExtent(layer, &bounds, false) == OGRERR_NONE)
+            return bounds;
+    }
+    return std::nullopt;
+}
+
+void MapBridge::loadPreviousRuns(const QStringList &files)
+{
+    // Raw and downscaled archives share legend metadata. Only the raw filename
+    // starts with the forecast identifier followed by the local timestamp.
+    using Key = std::tuple<QString, QString, QDateTime, QString>;
+    struct Matches
+    {
+        QStringList models;
+        QStringList simulations;
+    };
+    std::map<Key, Matches> groups;
+    QMap<QString, Key> selected;
+    QSet<QString> directories;
+    const auto index = [&](const QFileInfo &file, bool requested)
+    {
+        const auto metadata = runMetadata(file);
+        const auto model = metadata.value("weatherModel").toString();
+        const auto time = validTime(metadata);
+        if(model.isEmpty() || !time.isValid())
+            return;
+        const Key key{file.absolutePath(), model, time, metadata.value("units").toString()};
+        if(requested)
+        {
+            selected.insert(file.absoluteFilePath(), key);
+            directories.insert(file.absolutePath());
+        }
+        else if(!groups.count(key))
+        {
+            return;
+        }
+        auto &group = groups[key];
+        auto &paths = isRawModel(file, model) ? group.models : group.simulations;
+        paths.append(file.absoluteFilePath());
+    };
+    for(const auto &path : files)
+        index(QFileInfo(path), true);
+    for(const auto &directory : directories)
+    {
+        for(const auto &file : QDir(directory).entryInfoList({"*.fgbz"}, QDir::Files))
+        {
+            if(!selected.contains(file.absoluteFilePath()))
+                index(file, false);
+        }
+    }
+
+    // The raw filename omits the DEM. Its padded WGS84 grid should cover
+    // the simulation center even when snapping shifts the outermost cells.
+    for(auto &[key, group] : groups)
+    {
+        if(group.models.size() != 1 || group.simulations.isEmpty())
+            continue;
+        const auto raw = windExtent(group.models.first());
+        group.simulations.removeIf([&](const QString &path)
+                                   {
+            if (!raw) return true;
+            const auto bounds = windExtent(path);
+            if (!bounds) return true;
+            const double x = (bounds->MinX + bounds->MaxX) / 2;
+            const double y = (bounds->MinY + bounds->MaxY) / 2;
+            return !(raw->MinX <= x && x <= raw->MaxX && raw->MinY <= y && y <= raw->MaxY); });
+    }
+
+    QStringList simulations, models;
+    for(const auto &path : files)
+    {
+        QString simulation = QFileInfo(path).absoluteFilePath();
+        QString model;
+        const auto it = selected.constFind(simulation);
+        if(it != selected.cend())
+        {
+            const auto &group = groups.at(it.value());
+            if(group.models.size() == 1)
+            {
+                if(group.simulations.contains(simulation))
+                    model = group.models.first();
+                else if(group.models.first() == simulation && group.simulations.size() == 1)
+                {
+                    model = simulation;
+                    simulation = group.simulations.first();
+                }
+                else if(group.models.first() == simulation && std::any_of(group.simulations.cbegin(), group.simulations.cend(),
+                                                                          [&](const QString &candidate)
+                                                                          { return selected.contains(candidate); }))
+                    continue;
+            }
+        }
+        if(!simulations.contains(simulation))
+        {
+            simulations.append(simulation);
+            models.append(model);
+        }
+    }
+    setRuns(simulations, {}, models);
 }
 
 void MapBridge::setRuns(const QStringList &files, const QString &units, const QStringList &initialization)
@@ -120,10 +255,22 @@ void MapBridge::setRuns(const QStringList &files, const QString &units, const QS
             {"units", units}
         };
         const QJsonObject metadata = runMetadata(file);
-        const QString timestamp = metadata.value("validTimeUtc").toString();
-        if (timestamp.endsWith('Z'))
-            run["validTimeUtc"] = QDateTime::fromString(timestamp, Qt::ISODate).toUTC();
-        run["weatherModel"] = metadata.value("weatherModel").toString();
+        run["validTimeUtc"] = validTime(metadata);
+        const QString weather = metadata.value("weatherModel").toString();
+        run["weatherModel"] = weather;
+        QString typeLabel = weather;
+        if(isRawModel(file, weather))
+            typeLabel = tr("%1 (raw)").arg(weather);
+        else if(weather.isEmpty())
+        {
+            static const QRegularExpression suffix(
+                R"(_(point|\d+_\d+)_(?:\d{2}-\d{2}-\d{4}_\d{4}(?:[+-]\d{4})?_)?\d+(?:ft|m|mi|km|ftx10|mx10))"
+                R"((?:_alpha_[\d.eE+-]+|_non_neutral_stability)?$)");
+            const auto match = suffix.match(file.completeBaseName());
+            if(match.hasMatch())
+                typeLabel = match.captured(1) == "point" ? tr("Point") : tr("Domain average");
+        }
+        run["initialization"] = typeLabel;
         const QString model = initialization.value(runs.size());
         if (model.endsWith(".fgbz", Qt::CaseInsensitive))
             run["modelUrl"] = QUrl::fromLocalFile(QFileInfo(model).absoluteFilePath()).toString(QUrl::FullyEncoded);
@@ -134,12 +281,10 @@ void MapBridge::setRuns(const QStringList &files, const QString &units, const QS
     const auto time = [](const QVariant &run) {
         return run.toMap().value("validTimeUtc").toDateTime();
     };
-    if (std::all_of(runs.cbegin(), runs.cend(), [&](const QVariant &run) { return time(run).isValid(); }))
-    {
-        std::stable_sort(runs.begin(), runs.end(), [&](const QVariant &a, const QVariant &b) {
-            return time(a) < time(b);
-        });
-    }
+    std::stable_sort(runs.begin(), runs.end(), [&](const QVariant &a, const QVariant &b)
+                     {
+        const auto left = time(a), right = time(b);
+        return left.isValid() && (!right.isValid() || left < right); });
     updateRunLabels();
     emit runsAvailable(runs);
 }

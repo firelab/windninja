@@ -78,6 +78,8 @@
     #runName { flex: 1; white-space: pre-line; overflow-wrap: anywhere; text-align: left; line-height: 1.4; }
     #runName::first-line { font-weight: 600; }
     #run::after { content: '▴'; }
+    #runBar[data-single="true"] > button:not(#run), #runBar[data-single="true"] #run::after { display: none; }
+    #runBar[data-single="true"] #run { opacity: 1; cursor: default; border: none; background: transparent; }
     #run[aria-expanded="true"]::after { content: '▾'; }
     #runList { position: absolute; bottom: calc(100% + 5px); left: 0; right: 0;
                max-height: min(45vh, 300px); overflow: auto; overscroll-behavior: contain;

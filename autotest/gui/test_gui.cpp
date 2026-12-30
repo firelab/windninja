@@ -7,6 +7,7 @@
 #include <QWebEngineView>
 #include <QtTest>
 #include <cpl_vsi.h>
+#include <ogrsf_frmts.h>
 
 class GuiTest : public QObject {
   Q_OBJECT
@@ -116,6 +117,76 @@ private slots:
   void cleanupTestCase() {
     state.setUi(nullptr);
     NinjaFinalize(nullptr);
+  }
+
+  void previousRuns()
+  {
+      QTemporaryDir dir;
+      QVERIFY(dir.isValid());
+      MapBridge map;
+      QSignalSpy ready(&map, &MapBridge::runsAvailable);
+      const auto archive = [](const QString &path, const QByteArray &json, double west = -114.0)
+      {
+          const auto driver = GetGDALDriverManager()->GetDriverByName("FlatGeobuf");
+          QVERIFY(driver);
+          const auto member = "/vsizip/{" + path.toUtf8() + "}/wind.fgb";
+          std::unique_ptr<GDALDataset> data(driver->Create(member.constData(), 0, 0, 0, GDT_Unknown, nullptr));
+          QVERIFY(data);
+          OGRSpatialReference crs;
+          QCOMPARE(crs.importFromEPSG(4326), OGRERR_NONE);
+          auto *layer = data->CreateLayer("wind", &crs, wkbLineString, nullptr);
+          QVERIFY(layer);
+          {
+              OGRLineString line;
+              line.addPoint(west, 46);
+              line.addPoint(west + 1, 47);
+              OGRFeature feature(layer->GetLayerDefn());
+              QCOMPARE(feature.SetGeometry(&line), OGRERR_NONE);
+              QCOMPARE(layer->CreateFeature(&feature), OGRERR_NONE);
+          }
+          data.reset();
+          auto *stream = VSIFOpenL(("/vsizip/{" + path.toUtf8() + "}/wind_legend.json").constData(), "wb");
+          QVERIFY(stream);
+          QCOMPARE(VSIFWriteL(json.data(), 1, json.size(), stream), size_t(json.size()));
+          QCOMPARE(VSIFCloseL(stream), 0);
+      };
+      const auto raw = dir.filePath("HRRR-11-02-2025_0100.fgbz");
+      const auto wind = dir.filePath("hill_11-02-2025_0100_100m.fgbz");
+      const auto point = dir.filePath("hill_point_11-02-2025_0100_100m.fgbz");
+      const auto domain = dir.filePath("ridge_point_270_10_100m.fgbz");
+      const QByteArray weather = R"({"weatherModel":"HRRR","validTimeUtc":"2025-11-02T08:00:00Z"})";
+      archive(raw, weather);
+      archive(wind, weather);
+      archive(point, R"({"validTimeUtc":"2025-11-02T07:00:00Z"})");
+      archive(domain, "{}");
+      archive(dir.filePath("other.fgbz"), R"({"weatherModel":"HRRR","validTimeUtc":"2025-11-02T07:00:00Z"})");
+      for(const auto &selection : {QStringList{raw}, QStringList{wind}, QStringList{raw, wind}})
+      {
+          map.loadPreviousRuns(QStringList{domain, point} + selection);
+          const auto batch = ready.takeFirst().first().toList();
+          QCOMPARE(batch.size(), 3);
+          QVERIFY(batch[0].toMap()["label"].toString().startsWith("Point\n2025-11-02 07:00"));
+          QVERIFY(!batch[0].toMap().contains("modelUrl"));
+          QCOMPARE(batch[1].toMap()["url"].toUrl(), QUrl::fromLocalFile(wind));
+          QCOMPARE(batch[1].toMap()["modelUrl"].toUrl(), QUrl::fromLocalFile(raw));
+          QCOMPARE(batch[2].toMap()["label"].toString(), QString("Domain average\nridge_point_270_10_100m.fgbz"));
+          QVERIFY(!batch[2].toMap().contains("modelUrl"));
+      }
+      const auto distant = dir.filePath("distant_11-02-2025_0100_100m.fgbz");
+      archive(distant, weather, -105);
+      map.loadPreviousRuns({distant});
+      QVERIFY(!ready.takeFirst().first().toList().first().toMap().contains("modelUrl"));
+      map.loadPreviousRuns({raw, distant});
+      const auto separate = ready.takeFirst().first().toList();
+      QCOMPARE(separate.size(), 2);
+      QCOMPARE(separate.first().toMap()["url"].toUrl(), QUrl::fromLocalFile(wind));
+      QCOMPARE(separate.first().toMap()["modelUrl"].toUrl(), QUrl::fromLocalFile(raw));
+      QVERIFY(!separate.last().toMap().contains("modelUrl"));
+      archive(dir.filePath("second.fgbz"), weather);
+      map.loadPreviousRuns({raw});
+      const auto standalone = ready.takeFirst().first().toList().first().toMap();
+      QCOMPARE(standalone["url"].toUrl(), QUrl::fromLocalFile(raw));
+      QVERIFY(!standalone.contains("modelUrl"));
   }
 
   void timestepMetadata() {

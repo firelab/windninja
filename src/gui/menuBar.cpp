@@ -594,8 +594,8 @@ void MenuBar::enableConsoleOutputActionToggled(bool toggled)
 void MenuBar::loadMapVisualizationActionTriggered()
 {
     const QStringList files = QFileDialog::getOpenFileNames(
-        ui->centralwidget, tr("Open wind fields"), ui->outputDirectoryLineEdit->text(),
+        ui->centralwidget, tr("Load Previous Run"), ui->outputDirectoryLineEdit->text(),
         tr("WindNinja wind fields (*.fgbz)"));
     if (!files.isEmpty())
-        mapBridge->setRuns(files);
+        mapBridge->loadPreviousRuns(files);
 }
