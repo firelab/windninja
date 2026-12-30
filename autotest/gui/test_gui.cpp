@@ -417,12 +417,11 @@ private slots:
     ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
     QVERIFY(ui.pointInitializationGroupBox->isChecked());
     QVERIFY(ui.stationSource->isEnabled());
-    QVERIFY(!ui.selectMapStations->isEnabled());
+    QVERIFY(!bridge.stationSetup()["active"].toBool());
     const double corners[] = {-115, 49, -110, 49, -110, 45, -115, 45};
     bridge.setDemCorners(corners, QSizeF(3000, 2000));
     QCOMPARE(bridge.setup()["demMeters"].toList(), QVariantList({3000.0, 2000.0}));
     point.resetDomain();
-    ui.selectMapStations->click();
     QVERIFY(bridge.stationSetup()["active"].toBool());
     const int rev = bridge.stationSetup()["revision"].toInt();
     const QVariantList rows{QVariantMap{{"id", "A"}, {"name", "Ridge"}},
@@ -450,8 +449,18 @@ private slots:
     QVERIFY(!state.isPointInitializationValid);
     ui.pointInitializationGroupBox->setChecked(true);
     QVERIFY(state.isPointInitializationValid);
+    QVERIFY(bridge.stationSetup()["active"].toBool());
+    ui.inputsStackedWidget->setCurrentWidget(ui.domainAveragePage);
+    QVERIFY(!bridge.stationSetup()["active"].toBool());
+    ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
+    QVERIFY(bridge.stationSetup()["active"].toBool());
+    QCOMPARE(ui.stationTable->rowCount(), 2);
+    QVERIFY(!ui.stationAll->isEnabled());
+    ui.stationSource->setCurrentIndex(1);
+    QVERIFY(!bridge.stationSetup()["active"].toBool());
+    ui.stationSource->setCurrentIndex(0);
+    QVERIFY(bridge.stationSetup()["active"].toBool());
     point.resetDomain();
-    ui.selectMapStations->click();
     bridge.reportStations(rev, rows, true);
     QVERIFY(!ui.stationAll->isEnabled());
     bridge.chooseStations(rev, {"A"}, false);

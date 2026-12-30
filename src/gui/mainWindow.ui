@@ -2398,20 +2398,10 @@ p, li { white-space: pre-wrap; }
                   <widget class="QListWidget" name="localStationList"/>
                  </item>
                  <item>
-                  <widget class="QPushButton" name="selectMapStations">
-                   <property name="text">
-                    <string>Select wx stations from map</string>
-                   </property>
+                  <widget class="QLabel" name="stationLegend">
                    <property name="toolTip">
                     <string>Click a station or its ID to select or deselect it. Draw a rectangle to select several stations. Solve downloads and checks observations.</string>
                    </property>
-                   <property name="checkable">
-                    <bool>true</bool>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QLabel" name="stationLegend">
                    <property name="text">
                     <string>&lt;span style=&quot;color:#1263bd&quot;&gt;● Unselected&lt;/span&gt;  &lt;span style=&quot;color:#13804b&quot;&gt;● Selected&lt;/span&gt;</string>
                    </property>

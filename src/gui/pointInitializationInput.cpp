@@ -51,10 +51,7 @@ PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge
         const auto issue = setLocalFiles(paths);
         if (!issue.isEmpty()) QMessageBox::warning(ui->centralwidget, "Station files", issue);
     });
-    connect(ui->stationSource, &QComboBox::currentIndexChanged, this, [this, ui] {
-        ui->selectMapStations->setChecked(false);
-        updateTimes();
-    });
+    connect(ui->stationSource, &QComboBox::currentIndexChanged, this, &PointInitializationInput::updateTimes);
     auto *table = ui->stationTable;
     table->setColumnCount(3);
     table->setHorizontalHeaderLabels({"ID", "Name", "Elev. (ft)"});
@@ -84,29 +81,19 @@ PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge
     connect(ui->timeZoneComboBox, &QComboBox::currentTextChanged, this, &PointInitializationInput::updateTimes);
     connect(ui->pointInitializationGroupBox, &QGroupBox::toggled, this, [this, ui](bool checked) {
         allowInitialActivation = false;
-        if (!checked) ui->selectMapStations->setChecked(false);
         if (checked) {
             ui->domainAverageGroupBox->setChecked(false);
             ui->weatherModelGroupBox->setChecked(false);
         }
         updateSelection();
     });
-    connect(ui->inputsStackedWidget, &QStackedWidget::currentChanged, this, [this, ui] {
-        if (ui->inputsStackedWidget->currentWidget() != ui->pointInitializationPage)
-            ui->selectMapStations->setChecked(false);
-        else if(allowInitialActivation && ui->pointInitializationGroupBox->isEnabled() &&
-                !ui->domainAverageGroupBox->isChecked() && !ui->weatherModelGroupBox->isChecked())
+    connect(ui->inputsStackedWidget, &QStackedWidget::currentChanged, this, [this, ui]
+            {
+        if (ui->inputsStackedWidget->currentWidget() == ui->pointInitializationPage &&
+            allowInitialActivation && ui->pointInitializationGroupBox->isEnabled() &&
+            !ui->domainAverageGroupBox->isChecked() && !ui->weatherModelGroupBox->isChecked())
             ui->pointInitializationGroupBox->setChecked(true);
-    });
-    connect(ui->selectMapStations, &QPushButton::toggled, this, [this, ui](bool active) {
-        ui->selectMapStations->setText(active ? "Done selecting wx stations" : "Select wx stations from map");
-        if (active) {
-            ready = failed = false;
-            inView.clear();
-        }
-        else ui->stationRectangle->setChecked(false);
-        updateSelection();
-    });
+        updateSelection(); });
     connect(ui->stationRectangle, &QPushButton::toggled, this, &PointInitializationInput::publish);
     connect(ui->stationAll, &QPushButton::clicked, this, [this] {
         selected.insert(inView);
@@ -207,13 +194,13 @@ QString PointInitializationInput::setLocalFiles(const QStringList &paths)
 
 bool PointInitializationInput::editing() const
 {
-    return !local() && ui->selectMapStations->isChecked() && ui->pointInitializationGroupBox->isChecked() &&
+    return !local() && !bridge->setup().value("dem").toList().isEmpty() && ui->pointInitializationGroupBox->isChecked() &&
            ui->inputsStackedWidget->currentWidget() == ui->pointInitializationPage;
 }
 
 void PointInitializationInput::resetDomain()
 {
-    ui->selectMapStations->setChecked(false);
+    ui->stationRectangle->setChecked(false);
     selected.clear();
     localFiles.clear();
     ui->localStationList->clear();
@@ -254,7 +241,7 @@ void PointInitializationInput::receiveStations(int version, const QVariantList &
     if (version != revision || !editing()) return;
     ready = success;
     failed = !success;
-    if (!success) ui->selectMapStations->setChecked(false);
+    if (!success) ui->stationRectangle->setChecked(false);
     inView.clear();
     static const QRegularExpression stationId("^[A-Za-z0-9_-]+$");
     for (const auto &row : rows) {
@@ -285,10 +272,15 @@ void PointInitializationInput::updateSelection()
     ui->openStationFiles->setVisible(local());
     ui->openStationFiles->setEnabled(hasDomain);
     ui->localStationList->setVisible(local());
-    for (QWidget *widget : QList<QWidget *>{ui->selectMapStations, ui->stationLegend,
+    for (QWidget *widget : QList<QWidget *>{ui->stationLegend,
              ui->stationAll, ui->stationRectangle, ui->stationNone, table})
         widget->setVisible(!local());
-    ui->selectMapStations->setEnabled(hasDomain);
+    if(!editing())
+    {
+        ready = failed = false;
+        inView.clear();
+        ui->stationRectangle->setChecked(false);
+    }
     QString message;
     if(!ui->pointInitializationGroupBox->isChecked())
         message = tr("Check Use Point Initialization to enable station controls.");
@@ -297,7 +289,7 @@ void PointInitializationInput::updateSelection()
     else if (!state.isStationTimeValid) message = "Check the times. Allow at least one minute per interval.";
     else if (local() && localFiles.isEmpty()) message = "Choose station CSV files.";
     else if (local()) message = tr("%1 local file(s). No download required.").arg(localFiles.size());
-    else if (failed) message = "Station lookup failed. Click Select wx stations from map to retry.";
+    else if (failed) message = "Station lookup failed. Pan the map to retry.";
     else if (!editing()) message = QString("%1 stations selected.").arg(table->rowCount());
     else if (!ready) message = "Loading station metadata…";
     else message = QString("%1 selected · %2 in view").arg(selected.size()).arg(inView.size());
