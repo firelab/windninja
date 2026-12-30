@@ -15,7 +15,7 @@ class FlowGrid {
             const points = geometry.coordinates[0];
             const [x, y] = points[0];
             const [u, v] = points[properties.calm ? 2 : 1];
-            const lon = (x + u) / 2, lat = (y + v) / 2;
+            const [lon, lat] = field.cellCenter(index);
             const dx = (u - x) * Math.cos(lat * Math.PI / 180), dy = v - y;
             const speed = properties.calm ? 0 : Math.max(0, properties.speed);
             const factor = speed ? speed / Math.hypot(dx, dy) : 0;
@@ -73,6 +73,8 @@ class FlowGrid {
 
 class WindTracer {
     constructor(canvas, map) {
+        this.density = 1;
+        this.speed = 1;
         this.canvas = canvas;
         this.map = map;
         this.ctx = canvas.getContext('2d');
@@ -102,6 +104,27 @@ class WindTracer {
         if (this.seeds?.length) this.frame = requestAnimationFrame(this.animate);
     }
 
+    particleCount(w, h, zoom) {
+        const base = Math.max(100, Math.min(600, w * h / 1250));
+        const count = Math.min(1800, Math.round(base * 1.45 ** Math.max(0, zoom - 11)));
+        return Math.round(count * this.density);
+    }
+
+    advance(p, step) {
+        // Subdivide faster movement to preserve the 0.45-cell limit on each sample.
+        for (let remaining = this.speed; remaining > 0; remaining -= 1) {
+            const wind = p.wind;
+            if (!wind.dx && !wind.dy) return false;
+            const distance = step * Math.cos(wind.lat * Math.PI / 180);
+            const scale = Math.min(distance, 0.45 / Math.hypot(wind.dx, wind.dy)) * Math.min(1, remaining);
+            p.x += wind.dx * scale;
+            p.y += wind.dy * scale;
+            p.wind = this.grid.sample(p.x, p.y);
+            if (!p.wind) return false;
+        }
+        return true;
+    }
+
     animate(time) {
         const {canvas, ctx, map, grid, particles, seeds} = this;
         const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -118,8 +141,8 @@ class WindTracer {
         ctx.fillRect(0, 0, w, h);
         ctx.globalCompositeOperation = 'source-over';
         const paths = new Map();
-        const base = Math.max(100, Math.min(600, w * h / 1250));
-        const count = Math.min(1800, Math.round(base * 1.45 ** Math.max(0, map.getZoom() - 11)));
+        const count = this.particleCount(w, h, map.getZoom());
+        if (particles.length > count) particles.length = count;
         // Normalize by field peak because the archive does not specify speed units.
         const step = dt * 120 * 360 / (512 * 2 ** map.getZoom() * grid.maxSpeed);
         for (let i = 0; i < count; i++) {
@@ -131,22 +154,16 @@ class WindTracer {
                 continue;
             }
             const wind = p.wind;
-            const distance = step * Math.cos(wind.lat * Math.PI / 180);
-            const scale = Math.min(distance, 0.45 / Math.hypot(wind.dx, wind.dy));
-            p.x += wind.dx * scale;
-            p.y += wind.dy * scale;
-            const next = grid.sample(p.x, p.y);
-            if (!next || (!wind.dx && !wind.dy)) {
+            if (!this.advance(p, step)) {
                 p.life = 0;
                 continue;
             }
             const start = map.project([wind.lon, wind.lat]);
-            const end = map.project([next.lon, next.lat]);
+            const end = map.project([p.wind.lon, p.wind.lat]);
             if (!paths.has(wind.color)) paths.set(wind.color, new Path2D());
             const path = paths.get(wind.color);
             path.moveTo(start.x, start.y);
             path.lineTo(end.x, end.y);
-            p.wind = next;
             p.life -= dt;
         }
         ctx.lineCap = 'round';
@@ -162,4 +179,4 @@ class WindTracer {
     }
 }
 
-if (typeof module !== 'undefined') module.exports = {FlowGrid};
+if (typeof module !== 'undefined') module.exports = {FlowGrid, WindTracer};
