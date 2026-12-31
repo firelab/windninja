@@ -19,10 +19,11 @@
     }
     body { margin: 0; font: 14px system-ui, sans-serif; color: var(--ink); display: flex;
            flex-direction: column; height: 100vh; }
-    footer { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px;
+    footer { display: flex; align-items: center; column-gap: 12px;
              padding: 0 12px; background: var(--footer); font-size: 13px; max-height: 20vh; overflow: auto; }
     footer span:empty { display: none; }
-    footer span { padding: 5px 0; }
+    footer span { padding: 5px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #message.error { white-space: normal; overflow-wrap: anywhere; color: var(--error); }
     label { display: flex; align-items: center; gap: 6px; }
     button, select { font: inherit; padding: 5px 10px; }
     main { flex: 1; min-height: 0; position: relative; }
@@ -41,17 +42,31 @@
     #layersToggle::after { content: '−'; font-size: 16px; }
     #layersToggle[aria-expanded="false"]::after { content: '+'; }
     #layerBody { width: 234px; max-width: 100%; overflow: auto; overscroll-behavior: contain; }
-    section { border-top: 1px solid var(--edge); padding: 10px 13px; }
-    h2 { font-size: 12px; color: var(--heading); margin: 0 0 6px; }
-    section label { min-height: 25px; }
-    section select { min-width: 0; max-width: 100%; flex: 1; padding: 4px; }
-    section input { margin: 0; }
+    #layerBody > details { border-top: 1px solid var(--edge); padding: 0 13px; }
+    #layerBody > details[open] { padding-bottom: 10px; }
+    #layerBody summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--heading);
+                         padding: 9px 13px; margin: 0 -13px; }
+    #layerBody summary:hover { background: var(--hover); }
+    #layerBody label { min-height: 25px; }
+    #layerBody select { min-width: 0; max-width: 100%; flex: 1; padding: 4px; }
+    #layerBody input { margin: 0; }
     input[type=range] { min-width: 0; flex: 1; width: 65px; }
-    section output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+    #layerBody output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
     .slider { color: var(--muted); font-size: 12px; }
-    .actions { display: flex; gap: 5px; flex-wrap: wrap; }
-    .actions button { padding: 5px 7px; flex: 1; white-space: nowrap; }
-    #modelStatus { color: var(--muted); font-size: 12px; }
+    .result-group { padding: 3px 0 6px; }
+    .result-group h3 { font-size: 12px; color: var(--muted); margin: 0 0 3px; }
+    .result-group .display-row { padding-left: 6px; }
+    .result-group + .result-group { border-top: 1px solid var(--edge); padding-top: 8px; }
+    .display-row { display: flex; justify-content: space-between; align-items: center; }
+    .display-row button { border: 0; padding: 4px 8px; color: var(--heading); }
+    .display-row button::after { content: '+'; }
+    .display-row button[aria-expanded="true"]::after { content: '−'; }
+    .display-options { min-width: 0; margin: 0 0 5px 6px; padding: 0 0 0 10px;
+                       border: 0; border-left: 2px solid var(--edge); }
+    .display-options:disabled label { color: var(--disabled-ink); }
+    .display-options:disabled input { cursor: default; opacity: 0.55; }
+    #clearWind { width: 100%; margin-top: 8px; }
+    #modelFlowStatus, #modelStatus, #windRasterStatus, #modelRasterStatus { color: var(--muted); font-size: 12px; }
     #basemap { width: 100%; }
     #extents button { display: grid; place-items: center; color: var(--ink); }
     #extents button:disabled { opacity: 0.38; }
@@ -65,15 +80,16 @@
     #playRuns[aria-pressed="false"] .pauseIcon, #playRuns[aria-pressed="true"] .playIcon { display: none; }
     #runBar > #run { display: flex; flex: 1; min-width: 0; height: auto; min-height: 30px; padding: 4px 8px; gap: 6px; font-size: 13px; }
     #runName { flex: 1; white-space: pre-line; overflow-wrap: anywhere; text-align: left; line-height: 1.4; }
-    #runName::first-line { font-weight: 600; }
     #run::after { content: '▴'; }
+    #runBar[data-single="true"] > button:not(#run), #runBar[data-single="true"] #run::after { display: none; }
+    #runBar[data-single="true"] #run { opacity: 1; cursor: default; border: none; background: transparent; }
     #run[aria-expanded="true"]::after { content: '▾'; }
     #runList { position: absolute; bottom: calc(100% + 5px); left: 0; right: 0;
                max-height: min(45vh, 300px); overflow: auto; overscroll-behavior: contain;
                background: var(--panel); padding: 4px; border-radius: 6px; box-shadow: 0 2px 12px #14384438; }
     #runList button { display: block; width: 100%; border: none; text-align: left;
                       font-size: 13px; padding: 8px; white-space: pre-line; overflow-wrap: anywhere; }
-    #runList button[aria-current="true"] { background: var(--selected); font-weight: 600;
+    #runList button[aria-current="true"] { background: var(--selected);
                                             box-shadow: inset 3px 0 var(--accent); }
     #runList button:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
     #runBar:not([hidden]) ~ #legend { bottom: 108px; max-height: calc(50% - 40px); }
@@ -86,7 +102,7 @@
                        box-shadow: 0 0 0 1px #ffffffda, 0 1px 4px #0005; }
     .domain-handle { width: 13px; height: 13px; border: 2px solid #0075bb;
                      background: white; border-radius: 50%; cursor: move; }
-    #flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #flow, #modelFlow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     [hidden] { display: none; }
     #legend { position: absolute; left: 12px; bottom: 28px; z-index: 1; width: min(144px, 43%);
               max-height: 55%; overflow: auto; background: var(--panel); border-radius: 7px;
@@ -94,12 +110,13 @@
     #legend img:not([hidden]) { display: block; width: 100%; }
     #originalScale summary { padding: 5px 9px; border-top: 1px solid var(--edge);
                              color: var(--accent); cursor: pointer; font-size: 12px; }
-    #message { flex: 1; overflow-wrap: anywhere; }
-    #message.error { color: var(--error); }
+    #message { flex: 1 1 auto; }
+    .station-local-time { font-size: 14px; font-weight: 600; }
     .station-history { width: min(410px, 80vw); max-height: 55vh; overflow: auto;
                        font: 12px/1.45 system-ui, sans-serif; color: var(--muted); }
     .station-history strong { display: block; padding-right: 18px; color: var(--ink); font-size: 14px; }
     .station-history [role=status] { margin-top: 6px; }
+    .station-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .station-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
     .station-charts svg { width: 100%; background: #f5f9fb; border-radius: 5px; fill: var(--muted); font-size: 11px; }
     .station-charts circle:hover { stroke: var(--ink); stroke-width: 1.5; }
@@ -137,29 +154,29 @@
                 <path class="pauseIcon" d="M4 2h4v14H4zM11 2h4v14h-4z"/>
             </svg>
         </button>
-        <button id="repeatRuns" title="Repeat timesteps" aria-label="Repeat timesteps" aria-pressed="false">
+        <button id="repeatRuns" title="Loop" aria-label="Loop" aria-pressed="true">
             <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"
                  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 9V8a3 3 0 0 1 3-3h11m-3-3 3 3-3 3M17 11v1a3 3 0 0 1-3 3H3m3 3-3-3 3-3"/>
             </svg>
         </button>
         <button id="previousRun" title="Previous run" aria-label="Previous run" disabled>
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M12 2 3 8l9 6z"/></svg>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 2h2.5v12H1zM14 2 5 8l9 6z"/></svg>
+        </button>
+        <button id="nextRun" title="Next run" aria-label="Next run" disabled>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2l9 6-9 6zM12.5 2H15v12h-2.5z"/></svg>
         </button>
         <button id="run" aria-controls="runList" aria-expanded="false" aria-label="Select simulation run">
             <span id="runName"></span>
         </button>
         <div id="runList" role="group" aria-label="Simulation timesteps" hidden></div>
-        <button id="nextRun" title="Next run" aria-label="Next run" disabled>
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2l9 6-9 6z"/></svg>
-        </button>
     </nav>
     <aside id="layers" aria-label="Map layers">
         <button id="layersToggle" aria-controls="layerBody" aria-expanded="true">Layers</button>
         <div id="layerBody">
-            <section>
-                <h2><label for="basemap">Basemap</label></h2>
-                <select id="basemap" disabled>
+            <details open>
+                <summary id="basemapHeading">Basemap</summary>
+                <select id="basemap" aria-labelledby="basemapHeading" disabled>
                     <option value="streets">Streets</option>
                     <option value="satellite">Satellite</option>
                     <option value="topographic">Topographic</option>
@@ -167,9 +184,9 @@
                     <option value="forest">Forest Service Topographic</option>
                     <option value="none">None (offline)</option>
                 </select>
-            </section>
-            <section>
-                <h2>Surface</h2>
+            </details>
+            <details open>
+                <summary>Surface</summary>
                 <label><input id="boundary" type="checkbox" checked disabled>DEM boundary</label>
                 <label><input id="showDem" type="checkbox" checked disabled>DEM elevation</label>
                 <label class="slider">Opacity
@@ -181,48 +198,158 @@
                     <input id="scale" type="range" min="0.5" max="3" step="0.1" value="1">
                     <output id="factor" for="scale">1.0×</output>
                 </label>
-            </section>
-            <section id="fireLayers">
-                <h2>Fire activity</h2>
+            </details>
+            <details open id="fireLayers">
+                <summary>Fire activity</summary>
                 <label title="Current NIFC incidents and available fire perimeters"><input id="fire-active" type="checkbox">Active incidents<small id="fire-active-status" role="status"></small></label>
                 <small id="fire-perimeters-status" role="status"></small>
                 <label title="NIFC fires discovered or declared out in the last 7 days"><input id="fire-recent" type="checkbox">Recent incidents<small id="fire-recent-status" role="status"></small></label>
                 <label title="Last 48 hours."><input id="fire-modis" type="checkbox">MODIS hotspots<small id="fire-modis-status" role="status"></small></label>
                 <label title="Last 48 hours."><input id="fire-viirs" type="checkbox">VIIRS hotspots<small id="fire-viirs-status" role="status"></small></label>
-            </section>
-            <section id="setupTools" hidden>
-                <h2>Observations</h2>
+            </details>
+            <details open id="setupTools" hidden>
+                <summary>Observations</summary>
                 <label><input id="stations" type="checkbox">Weather stations</label>
-            </section>
-            <section>
-                <h2>Simulation results</h2>
-                <label><input id="vectors" type="checkbox" checked disabled>Wind vectors</label>
-                <label class="slider">Opacity
-                    <input id="windOpacity" type="range" min="0" max="100" value="94" disabled aria-label="Vector opacity">
-                    <output id="windPercent" for="windOpacity">94%</output>
-                </label>
-                <label class="slider" title="Adjust simulation and weather model arrows">Thickness
-                    <input id="windThickness" type="range" min="50" max="300" step="10" value="100" disabled aria-label="Wind vector thickness">
-                    <output id="thicknessPercent" for="windThickness">100%</output>
-                </label>
-                <label>Spacing
-                    <select id="spacing" disabled>
-                        <option value="4">Every fourth cell</option>
-                        <option value="2">Every other cell</option>
-                        <option value="1" selected>All cells</option>
-                    </select>
-                </label>
-                <label><input id="particles" type="checkbox" disabled>Particle flow</label>
-                <label><input id="showLegend" type="checkbox" checked disabled>Wind legend</label>
-                <label><input id="model" type="checkbox" disabled>Weather model winds</label>
+            </details>
+            <details open id="simulationResults" hidden>
+                <summary>Simulation results</summary>
+                <div class="result-group" id="windResults" role="group" aria-labelledby="windHeading">
+                    <h3 id="windHeading">WindNinja output</h3>
+                    <div class="display-row">
+                        <label><input id="vectors" type="checkbox" checked disabled>Wind vectors</label>
+                        <button aria-controls="vectorsOptions" aria-expanded="false" aria-label="Wind vectors settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="vectorsOptions" aria-label="Wind vectors settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="windOpacity" type="range" min="0" max="100" step="1" value="94" aria-label="Wind vectors opacity">
+                            <output for="windOpacity">94%</output>
+                        </label>
+                        <label class="slider">Thickness
+                            <input id="windThickness" type="range" min="50" max="300" step="10" value="100" aria-label="Wind vectors thickness">
+                            <output for="windThickness">100%</output>
+                        </label>
+                        <label class="slider">Length
+                            <input id="windLength" type="range" min="50" max="300" step="10" value="100" aria-label="Wind vectors length">
+                            <output for="windLength">100%</output>
+                        </label>
+                        <label>Spacing
+                            <select id="spacing">
+                                <option value="4">Every fourth cell</option>
+                                <option value="2">Every other cell</option>
+                                <option value="1" selected>All cells</option>
+                            </select>
+                        </label>
+                    </fieldset>
+                    <div class="display-row">
+                        <label><input id="particles" type="checkbox" disabled>Particle flow</label>
+                        <button aria-controls="particlesOptions" aria-expanded="false" aria-label="Particle flow settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="particlesOptions" aria-label="Particle flow settings" disabled hidden>
+                        <label class="slider">Density
+                            <input id="particleDensity" type="range" min="25" max="300" step="25" value="100" aria-label="Particle flow density">
+                            <output for="particleDensity">100%</output>
+                        </label>
+                        <label class="slider">Speed
+                            <input id="particleSpeed" type="range" min="25" max="300" step="25" value="100" aria-label="Particle flow speed">
+                            <output for="particleSpeed">100%</output>
+                        </label>
+                        <label class="slider">Thickness
+                            <input id="particleThickness" type="range" min="50" max="300" step="25" value="100" aria-label="Particle flow thickness">
+                            <output for="particleThickness">100%</output>
+                        </label>
+                    </fieldset>
+                    <div class="display-row">
+                        <label><input id="windRaster" type="checkbox" disabled>Wind speed raster</label>
+                        <button aria-controls="windRasterOptions" aria-expanded="false" aria-label="WindNinja speed raster settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="windRasterOptions" aria-label="WindNinja speed raster settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="windRasterOpacity" type="range" min="0" max="100" step="1" value="65" aria-label="WindNinja speed raster opacity">
+                            <output for="windRasterOpacity">65%</output>
+                        </label>
+                    </fieldset>
+                    <div id="windRasterStatus" role="status"></div>
+                </div>
+                <div class="result-group" id="stationInputResults" role="group" aria-labelledby="stationInputHeading" hidden>
+                    <h3 id="stationInputHeading">Point initialization</h3>
+                    <div class="display-row">
+                        <label><input id="stationInputs" type="checkbox">Weather station wind</label>
+                        <button aria-controls="stationInputsOptions" aria-expanded="false" aria-label="Weather station wind settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="stationInputsOptions" aria-label="Weather station wind settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="stationInputOpacity" type="range" min="0" max="100" step="1" value="100" aria-label="Weather station wind opacity">
+                            <output for="stationInputOpacity">100%</output>
+                        </label>
+                        <label class="slider">Thickness
+                            <input id="stationInputThickness" type="range" min="50" max="300" step="10" value="100" aria-label="Weather station wind thickness">
+                            <output for="stationInputThickness">100%</output>
+                        </label>
+                        <label class="slider">Length
+                            <input id="stationInputLength" type="range" min="50" max="300" step="10" value="100" aria-label="Weather station wind length">
+                            <output for="stationInputLength">100%</output>
+                        </label>
+                    </fieldset>
+                </div>
+                <div class="result-group" id="modelResults" role="group" aria-labelledby="modelHeading" hidden>
+                    <h3 id="modelHeading">Weather model data</h3>
+                    <div class="display-row">
+                        <label><input id="model" type="checkbox" disabled>Wind vectors</label>
+                        <button aria-controls="modelOptions" aria-expanded="false" aria-label="Weather model winds settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="modelOptions" aria-label="Weather model winds settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="modelOpacity" type="range" min="0" max="100" step="1" value="100" aria-label="Weather model winds opacity">
+                            <output for="modelOpacity">100%</output>
+                        </label>
+                        <label class="slider">Thickness
+                            <input id="modelThickness" type="range" min="50" max="300" step="10" value="100" aria-label="Weather model winds thickness">
+                            <output for="modelThickness">100%</output>
+                        </label>
+                        <label class="slider">Length
+                            <input id="modelLength" type="range" min="50" max="300" step="10" value="100" aria-label="Weather model winds length">
+                            <output for="modelLength">100%</output>
+                        </label>
+                    </fieldset>
+                    <div class="display-row">
+                        <label><input id="modelParticles" type="checkbox" disabled>Particle flow</label>
+                        <button aria-controls="modelParticlesOptions" aria-expanded="false" aria-label="Weather model particle flow settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="modelParticlesOptions" aria-label="Weather model particle flow settings" disabled hidden>
+                        <label class="slider">Density
+                            <input id="modelParticleDensity" type="range" min="25" max="300" step="25" value="100" aria-label="Weather model particle flow density">
+                            <output for="modelParticleDensity">100%</output>
+                        </label>
+                        <label class="slider">Speed
+                            <input id="modelParticleSpeed" type="range" min="25" max="300" step="25" value="100" aria-label="Weather model particle flow speed">
+                            <output for="modelParticleSpeed">100%</output>
+                        </label>
+                        <label class="slider">Thickness
+                            <input id="modelParticleThickness" type="range" min="50" max="300" step="25" value="150" aria-label="Weather model particle flow thickness">
+                            <output for="modelParticleThickness">150%</output>
+                        </label>
+                    </fieldset>
+                    <div id="modelFlowStatus" role="status"></div>
+                    <div class="display-row">
+                        <label><input id="modelRaster" type="checkbox" disabled>Wind speed raster</label>
+                        <button aria-controls="modelRasterOptions" aria-expanded="false" aria-label="Model speed raster settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="modelRasterOptions" aria-label="Model speed raster settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="modelRasterOpacity" type="range" min="0" max="100" step="1" value="65" aria-label="Model speed raster opacity">
+                            <output for="modelRasterOpacity">65%</output>
+                        </label>
+                    </fieldset>
+                    <div id="modelRasterStatus" role="status"></div>
+                </div>
                 <div id="modelStatus" role="status"></div>
-            </section>
-            <section class="actions">
+                <label><input id="showLegend" type="checkbox" checked disabled>Wind legend</label>
                 <button id="clearWind" disabled>Clear results</button>
-            </section>
+            </details>
         </div>
     </aside>
     <div id="drawHint" hidden>Drag across the map to select the download area</div>
+    <canvas id="modelFlow" hidden></canvas>
     <canvas id="flow" hidden></canvas>
     <aside id="legend" hidden aria-label="Wind speed legend">
         <img id="speedKey" alt="Wind speed">

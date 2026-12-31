@@ -8,7 +8,8 @@ const {readWindFile, applyWindScale} = viewer(['windField', 'windLegend', 'windP
 
 test('the bundled viewer decodes the archive written by OutputWriter', async () => {
     const bytes = readFileSync(process.env.WINDNINJA_TEST_FGBZ);
-    const {field, legend} = await readWindFile(bytes);
+    const {field, legend, inputs} = await readWindFile(bytes);
+    assert.equal(inputs, null);
     assert.equal(field.count, 4);
     assert.equal(legend.unit, 'mph');
     assert.equal(legend.rows.length, 5);
@@ -35,4 +36,19 @@ test('missing or ambiguous wind layers are rejected before decoding', async () =
     await assert.rejects(readWindFile(await zip.generateAsync({type: 'uint8array'})), /one .fgb file/);
     zip.file('first.fgb', 'a').file('second.fgb', 'b');
     await assert.rejects(readWindFile(await zip.generateAsync({type: 'uint8array'})), /one .fgb file/);
+});
+
+test('station input metadata reopens independently of the original station files', async () => {
+    const zip = await JSZip.loadAsync(readFileSync(process.env.WINDNINJA_TEST_FGBZ));
+    const station = {id: 'Ridge', lon: -111, lat: 45, speed: 10, direction: 270,
+        heightMeters: 6.1, temperatureC: -4, cloudPercent: 20};
+    const time = '2025-05-20T20:00:00Z';
+    zip.file('wind_stations.json', JSON.stringify({units: 'mph', validTimeUtc: time,
+        stations: [station, {...station, lat: 999}]}));
+    const read = async () => readWindFile(await zip.generateAsync({type: 'uint8array'}));
+    assert.deepEqual(structuredClone((await read()).inputs), {stations: [station], unit: 'mph', time});
+    zip.file('wind_stations.json', 'invalid');
+    const recovered = await read();
+    assert.equal(recovered.inputs, null);
+    assert.equal(recovered.field.count, 4);
 });

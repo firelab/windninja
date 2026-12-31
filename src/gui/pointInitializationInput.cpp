@@ -51,10 +51,7 @@ PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge
         const auto issue = setLocalFiles(paths);
         if (!issue.isEmpty()) QMessageBox::warning(ui->centralwidget, "Station files", issue);
     });
-    connect(ui->stationSource, &QComboBox::currentIndexChanged, this, [this, ui] {
-        ui->selectMapStations->setChecked(false);
-        updateTimes();
-    });
+    connect(ui->stationSource, &QComboBox::currentIndexChanged, this, &PointInitializationInput::updateTimes);
     auto *table = ui->stationTable;
     table->setColumnCount(3);
     table->setHorizontalHeaderLabels({"ID", "Name", "Elev. (ft)"});
@@ -78,35 +75,35 @@ PointInitializationInput::PointInitializationInput(Ui::MainWindow *ui, MapBridge
     last->setTimeSpec(Qt::UTC);
     first->setDateTime(lastHour.addDays(-1));
     last->setDateTime(lastHour.addSecs(-3600));
+    auto *method = ui->stationStepMethod;
+    method->setItemData(0, ui->stationStepHours->toolTip(), Qt::ToolTipRole);
+    method->setItemData(1, ui->weatherStationDataTimestepsSpinBox->toolTip(), Qt::ToolTipRole);
+    const auto changeMode = [this](int index)
+    {
+        useStepSize = index == 0;
+        updateTimes();
+    };
+    connect(method, &QComboBox::currentIndexChanged, this, changeMode);
+    connect(ui->stationStepHours, &QSpinBox::valueChanged, this, &PointInitializationInput::updateTimes);
     connect(first, &QDateTimeEdit::dateTimeChanged, this, &PointInitializationInput::updateTimes);
     connect(last, &QDateTimeEdit::dateTimeChanged, this, &PointInitializationInput::updateTimes);
     connect(ui->weatherStationDataTimestepsSpinBox, &QSpinBox::valueChanged, this, &PointInitializationInput::updateTimes);
     connect(ui->timeZoneComboBox, &QComboBox::currentTextChanged, this, &PointInitializationInput::updateTimes);
     connect(ui->pointInitializationGroupBox, &QGroupBox::toggled, this, [this, ui](bool checked) {
         allowInitialActivation = false;
-        if (!checked) ui->selectMapStations->setChecked(false);
         if (checked) {
             ui->domainAverageGroupBox->setChecked(false);
             ui->weatherModelGroupBox->setChecked(false);
         }
         updateSelection();
     });
-    connect(ui->inputsStackedWidget, &QStackedWidget::currentChanged, this, [this, ui] {
-        if (ui->inputsStackedWidget->currentWidget() != ui->pointInitializationPage)
-            ui->selectMapStations->setChecked(false);
-        else if(allowInitialActivation && ui->pointInitializationGroupBox->isEnabled() &&
-                !ui->domainAverageGroupBox->isChecked() && !ui->weatherModelGroupBox->isChecked())
+    connect(ui->inputsStackedWidget, &QStackedWidget::currentChanged, this, [this, ui]
+            {
+        if (ui->inputsStackedWidget->currentWidget() == ui->pointInitializationPage &&
+            allowInitialActivation && ui->pointInitializationGroupBox->isEnabled() &&
+            !ui->domainAverageGroupBox->isChecked() && !ui->weatherModelGroupBox->isChecked())
             ui->pointInitializationGroupBox->setChecked(true);
-    });
-    connect(ui->selectMapStations, &QPushButton::toggled, this, [this, ui](bool active) {
-        ui->selectMapStations->setText(active ? "Done selecting wx stations" : "Select wx stations from map");
-        if (active) {
-            ready = failed = false;
-            inView.clear();
-        }
-        else ui->stationRectangle->setChecked(false);
-        updateSelection();
-    });
+        updateSelection(); });
     connect(ui->stationRectangle, &QPushButton::toggled, this, &PointInitializationInput::publish);
     connect(ui->stationAll, &QPushButton::clicked, this, [this] {
         selected.insert(inView);
@@ -207,13 +204,13 @@ QString PointInitializationInput::setLocalFiles(const QStringList &paths)
 
 bool PointInitializationInput::editing() const
 {
-    return !local() && ui->selectMapStations->isChecked() && ui->pointInitializationGroupBox->isChecked() &&
+    return !local() && !bridge->setup().value("dem").toList().isEmpty() && ui->pointInitializationGroupBox->isChecked() &&
            ui->inputsStackedWidget->currentWidget() == ui->pointInitializationPage;
 }
 
 void PointInitializationInput::resetDomain()
 {
-    ui->selectMapStations->setChecked(false);
+    ui->stationRectangle->setChecked(false);
     selected.clear();
     localFiles.clear();
     ui->localStationList->clear();
@@ -229,24 +226,69 @@ void PointInitializationInput::updateTimes()
     ui->stationZone->setText("Simulation times in " + ui->timeZoneComboBox->currentText());
     auto *steps = ui->weatherStationDataTimestepsSpinBox;
     const bool single = local() && !localFiles.isEmpty() && availableStart == availableEnd;
-    if (single) steps->setValue(1);
-    steps->setEnabled(!single);
-    const int count = steps->value();
+    if(single)
+        steps->setValue(1);
+    const bool hourly = useStepSize && !single;
+    auto *method = ui->stationStepMethod;
+    method->setEnabled(!single);
+    {
+        // A single observation forces count mode without changing the user's preference.
+        const QSignalBlocker blocker(method);
+        method->setCurrentIndex(hourly ? 0 : 1);
+    }
+    method->setToolTip(method->currentData(Qt::ToolTipRole).toString());
+    ui->stationStepHours->setVisible(hourly);
+    steps->setVisible(!hourly);
+    ui->stationStepHours->setEnabled(hourly);
+    steps->setEnabled(!single && !hourly);
     auto *first = ui->weatherStationDataStartDateTimeEdit;
     auto *last = ui->weatherStationDataEndDateTimeEdit;
-    last->setEnabled(count > 1);
-    start = QDateTime(first->date(), first->time(), zone).toUTC();
-    end = count == 1 ? start : QDateTime(last->date(), last->time(), zone).toUTC();
-    AppState::instance().isStationTimeValid = zone.isValid() && start.isValid() && end.isValid()
-        && start.secsTo(end) >= 60LL * (count - 1);
+    const bool startOnly = single || (!hourly && steps->value() == 1);
+    last->setEnabled(!startOnly);
+    const auto start = QDateTime(first->date(), first->time(), zone).toUTC();
+    const auto end = startOnly ? start : QDateTime(last->date(), last->time(), zone).toUTC();
+    const auto duration = start.secsTo(end);
+    const qint64 interval = 3600LL * ui->stationStepHours->value();
+    const qint64 count = hourly ? 1 + (duration + interval - 1) / interval : steps->value();
+    times.clear();
+    if(zone.isValid() && start.isValid() && end.isValid() && duration >= 0 &&
+       count <= steps->maximum() && duration >= 60 * (count - 1))
+    {
+        for(int i = 0; i < count; ++i)
+        {
+            // Keep count mode at minute precision and step in elapsed UTC hours across DST.
+            const auto offset = hourly ? interval * i : 60 * ((duration / 60) * i / qMax<qint64>(1, count - 1));
+            auto time = start.addSecs(offset);
+            if(hourly && local() && time > end && time > availableEnd)
+                time = end;
+            times.append(time);
+        }
+    }
+    AppState::instance().isStationTimeValid = !times.isEmpty();
+    QString summary;
+    if(count > steps->maximum())
+        summary = tr("Maximum %1 simulations. Increase the time step size.").arg(steps->maximum());
+    else if(times.size() == 1)
+        summary = tr("1 simulation");
+    else if(!times.isEmpty())
+        summary = tr("%1 simulations · Last at %2").arg(times.size()).arg(times.last().toTimeZone(zone).toString("yyyy-MM-dd HH:mm"));
+    ui->stationTimeSummary->setText(summary);
     updateSelection();
 }
 
 void PointInitializationInput::publish()
 {
-    bridge->setStationSetup({{"active", editing()}, {"revision", revision},
-        {"selected", selected.keys()},
-        {"rectangle", ui->stationRectangle->isChecked()}});
+    QVariantMap period;
+    if(!times.isEmpty())
+    {
+        const auto &start = times.first();
+        const auto &end = times.last();
+        const bool single = start == end;
+        period = {{"start", (single ? start.addSecs(-12 * 3600) : start).toMSecsSinceEpoch()},
+                  {"end", (single ? end.addSecs(12 * 3600) : end).toMSecsSinceEpoch()}};
+    }
+    const bool online = ui->pointInitializationGroupBox->isChecked() && !local();
+    bridge->setStationSetup({{"active", editing()}, {"revision", revision}, {"selected", online ? selected.keys() : QStringList{}}, {"period", period}, {"rectangle", ui->stationRectangle->isChecked()}});
 }
 
 void PointInitializationInput::receiveStations(int version, const QVariantList &rows, bool success)
@@ -254,7 +296,7 @@ void PointInitializationInput::receiveStations(int version, const QVariantList &
     if (version != revision || !editing()) return;
     ready = success;
     failed = !success;
-    if (!success) ui->selectMapStations->setChecked(false);
+    if (!success) ui->stationRectangle->setChecked(false);
     inView.clear();
     static const QRegularExpression stationId("^[A-Za-z0-9_-]+$");
     for (const auto &row : rows) {
@@ -285,10 +327,15 @@ void PointInitializationInput::updateSelection()
     ui->openStationFiles->setVisible(local());
     ui->openStationFiles->setEnabled(hasDomain);
     ui->localStationList->setVisible(local());
-    for (QWidget *widget : QList<QWidget *>{ui->selectMapStations, ui->stationLegend,
+    for (QWidget *widget : QList<QWidget *>{ui->stationLegend,
              ui->stationAll, ui->stationRectangle, ui->stationNone, table})
         widget->setVisible(!local());
-    ui->selectMapStations->setEnabled(hasDomain);
+    if(!editing())
+    {
+        ready = failed = false;
+        inView.clear();
+        ui->stationRectangle->setChecked(false);
+    }
     QString message;
     if(!ui->pointInitializationGroupBox->isChecked())
         message = tr("Check Use Point Initialization to enable station controls.");
@@ -297,7 +344,7 @@ void PointInitializationInput::updateSelection()
     else if (!state.isStationTimeValid) message = "Check the times. Allow at least one minute per interval.";
     else if (local() && localFiles.isEmpty()) message = "Choose station CSV files.";
     else if (local()) message = tr("%1 local file(s). No download required.").arg(localFiles.size());
-    else if (failed) message = "Station lookup failed. Click Select wx stations from map to retry.";
+    else if (failed) message = "Station lookup failed. Pan the map to retry.";
     else if (!editing()) message = QString("%1 stations selected.").arg(table->rowCount());
     else if (!ready) message = "Loading station metadata…";
     else message = QString("%1 selected · %2 in view").arg(selected.size()).arg(inView.size());
@@ -349,18 +396,14 @@ bool PointInitializationInput::prepareStations()
     const auto zone = ui->timeZoneComboBox->currentText().toUtf8();
     const auto dem = ui->elevationInputFileLineEdit->property("fullpath").toString().toUtf8();
 
-    const int count = ui->weatherStationDataTimestepsSpinBox->value();
+    const int count = times.size();
     years.resize(count);
     months.resize(count);
     days.resize(count);
     hours.resize(count);
     minutes.resize(count);
-    QList<QDateTime> times;
-    const auto duration = start.secsTo(end);
     for (int i = 0; i < count; ++i) {
-        // The point army accepts UTC times with minute precision, including both endpoints.
-        const auto time = start.addSecs(60 * ((duration / 60) * i / qMax(1, count - 1)));
-        times.append(time);
+        const auto &time = times[i];
         years[i] = time.date().year();
         months[i] = time.date().month();
         days[i] = time.date().day();
@@ -369,7 +412,7 @@ bool PointInitializationInput::prepareStations()
     }
     files.clear();
     if (local()) {
-        if (availableStart.isValid() && (start < availableStart || end > availableEnd)) {
+        if (availableStart.isValid() && (times.first() < availableStart || times.last() > availableEnd)) {
             QMessageBox::warning(parent, "Station dates", "Choose times within the common station observations.");
             return false;
         }

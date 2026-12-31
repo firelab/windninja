@@ -15,7 +15,7 @@ test('DEM drag direction does not change geographic bounds or swap longitude and
 
 test('replacing or clearing a DEM removes its old raster and keeps wind above the image', () => {
     let ready, image, layer, before;
-    const controls = {showDem: {checked: true}, demStatus: {}, demOpacity: {value: '78'}};
+    const controls = {showDem: {checked: true}, demStatus: {}, demPercent: {}, demOpacity: {value: '42'}};
     const {setupDemOverlay} = viewer(['mapSetup'], {element: id => controls[id]});
     setupDemOverlay({
         getSource: () => image, getLayer: () => layer,
@@ -27,11 +27,13 @@ test('replacing or clearing a DEM removes its old raster and keeps wind above th
     }, {demReady: {connect(fn) { ready = fn; }}, requestDem() {}});
     const corners = [[-115, 49], [-113, 49], [-113, 45], [-115, 45]];
     ready({url: 'first', corners});
+    assert.equal(controls.demPercent.textContent, '42%');
+    assert.equal(layer.paint['raster-opacity'], 0.42);
     ready({url: 'second', corners});
     assert.equal(image.url, 'second');
     assert.deepEqual(image.coordinates, corners);
     assert.equal(before, 'wind-halo');
-    assert.equal(layer.paint['raster-opacity'], 0.78);
+    assert.equal(layer.paint['raster-opacity'], 0.42);
     ready({});
     assert.equal(image, null);
     assert.equal(controls.showDem.disabled, true);

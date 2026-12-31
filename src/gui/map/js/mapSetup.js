@@ -165,6 +165,7 @@ function setupMapInputs(map, bridge) {
     bridge.stationSetupChanged.connect(() => {
         if (rectangle !== bridge.stationSetup.rectangle) sync();
     });
+    boundary.onchange();
     bridge.setupChanged.connect(sync);
     sync();
 
@@ -203,7 +204,7 @@ function setupStationLayer(map, empty, bridge) {
     const toggle = element('stations');
     const status = element('stationStatus');
     const popup = new maplibregl.Popup({maxWidth: 'min(440px, 90vw)', offset: 10});
-    let config = {}, manual = toggle.checked, request, timer, loadedUrl, reported;
+    let config = {active: null}, manual = toggle.checked, request, timer, loadedUrl, reported;
     let stations = [], candidates = [];
     map.addSource('stations', {type: 'geojson', data: empty});
     // Keep markers above labels so a click on a dot always targets that station.
@@ -219,7 +220,8 @@ function setupStationLayer(map, empty, bridge) {
         },
         paint: {'text-color': '#172d3b', 'text-halo-color': '#ffffff', 'text-halo-width': 2}});
     map.addLayer({id: 'stations', type: 'circle', source: 'stations',
-        paint: {'circle-radius': 6, 'circle-stroke-width': 1.5, 'circle-stroke-color': 'white',
+        paint: {'circle-radius': 6, 'circle-stroke-width': ['case', ['get', 'selected'], 3, 1.5],
+            'circle-stroke-color': ['case', ['get', 'selected'], '#ffda24', 'white'],
             'circle-color': ['get', 'color']}});
 
     function render() {
@@ -231,12 +233,9 @@ function setupStationLayer(map, empty, bridge) {
             const coordinates = [Number(s.LONGITUDE), Number(s.LATITUDE)];
             if (!s.STID || !coordinates.every(Number.isFinite)) continue;
             const p = {id: s.STID, name: s.NAME, elevation: s.ELEVATION, state: s.STATE,
-                status: s.STATUS, selected: false, color: '#1263bd'};
-            if (config.active) {
-                p.selected = selected.has(p.id);
-                if (p.selected) p.color = '#13804b';
-                candidates.push({coordinates, properties: p});
-            }
+                status: s.STATUS, selected: selected.has(s.STID), color: '#1263bd'};
+            if (p.selected) p.color = '#13804b';
+            if (config.active) candidates.push({coordinates, properties: p});
             features.push({type: 'Feature', properties: p, geometry: {type: 'Point', coordinates}});
         }
         map.getSource('stations').setData({type: 'FeatureCollection', features});
@@ -316,6 +315,7 @@ function setupStationLayer(map, empty, bridge) {
     map.on('moveend', () => { if (toggle.checked) schedule(); });
     document.addEventListener('visibilitychange', schedule);
     bridge.stationSetupChanged.connect(syncStations);
+    bridge.timeZoneChanged?.connect(() => popup.remove());
     syncStations();
 
     map.on('click', stationLayers, event => {
@@ -324,7 +324,7 @@ function setupStationLayer(map, empty, bridge) {
             if (!config.rectangle) bridge.chooseStations(config.revision, [p.id], false);
             return;
         }
-        showStationHistory(map, popup, geometry.coordinates.slice(0, 2), p);
+        showStationHistory(map, popup, geometry.coordinates.slice(0, 2), p, p.selected ? config.period : null, bridge.timeZoneId);
     });
     return ([west, south, east, north]) => {
         const ids = candidates.filter(({coordinates: [x, y]}) =>
@@ -333,10 +333,17 @@ function setupStationLayer(map, empty, bridge) {
     };
 }
 
+function firstWindLayer(map) {
+    if (map.getLayer('modelRaster')) return 'modelRaster';
+    if (map.getLayer('windRaster')) return 'windRaster';
+    return 'wind-halo';
+}
+
 function setupDemOverlay(map, bridge) {
     const toggle = element('showDem');
     const status = element('demStatus');
     const opacity = element('demOpacity');
+    element('demPercent').textContent = opacity.value + '%';
     opacity.oninput = () => {
         element('demPercent').textContent = opacity.value + '%';
         map.setPaintProperty('dem-image', 'raster-opacity', Number(opacity.value) / 100);
@@ -357,7 +364,7 @@ function setupDemOverlay(map, bridge) {
         // Keep wind vectors above the DEM and the selected basemap below it.
         map.addSource('dem-image', {type: 'image', url: image.url, coordinates: image.corners});
         map.addLayer({id: 'dem-image', type: 'raster', source: 'dem-image',
-            paint: {'raster-opacity': Number(opacity.value) / 100, 'raster-fade-duration': 0}}, 'wind-halo');
+            paint: {'raster-opacity': Number(opacity.value) / 100, 'raster-fade-duration': 0}}, firstWindLayer(map));
         toggle.onchange();
         status.textContent += ' · Dark to light: low to high elevation';
     });

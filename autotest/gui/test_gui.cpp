@@ -1,5 +1,7 @@
 #include "comboPopupFilter.h"
+#include "solveProgress.h"
 #include "appState.h"
+#include "surfaceInput.h"
 #include "demFootprint.h"
 #include "mapBridge.h"
 #include "pointInitializationInput.h"
@@ -7,7 +9,10 @@
 #include <QWebChannel>
 #include <QWebEngineView>
 #include <QtTest>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <cpl_vsi.h>
+#include <ogrsf_frmts.h>
 
 class GuiTest : public QObject {
   Q_OBJECT
@@ -72,9 +77,305 @@ private slots:
     state.isSurfaceInputValid = true;
   }
 
+  void solveProgress()
+  {
+      SolveProgress progress;
+      progress.reset(1);
+      QCOMPARE(progress.update(0, 100), 99);
+      progress.reset(2);
+      QCOMPARE(progress.update(0, 150), 50);
+      QCOMPARE(progress.update(0, 90), -1);
+      QCOMPARE(progress.update(1, 99), 99);
+      QCOMPARE(progress.update(1, 100), 99);
+      progress.reset();
+      QCOMPARE(progress.update(0, 100), -1);
+  }
+
+  void solverMessages()
+  {
+      SolveProgress progress;
+      progress.reset(1);
+      QVERIFY(!SolveProgress::parse("Run 0: (refineMesh) 99% complete..."));
+      QVERIFY(!SolveProgress::parse("Run 0: (moveDynamicMesh) 100% complete..."));
+      QVERIFY(!SolveProgress::parse("Run 0: (solver) bad% complete..."));
+      const auto foam = SolveProgress::parse("Run 0: (solver) 42% complete...");
+      QVERIFY(foam);
+      QCOMPARE(progress.update(foam->run, foam->percent), 42);
+      const auto mass = SolveProgress::parse("Run 0: Solver: 100% complete");
+      QVERIFY(mass);
+      QCOMPARE(progress.update(mass->run, mass->percent), 99);
+      const auto matching = SolveProgress::parse("Run 2: Solver (matching): 85% complete");
+      QVERIFY(matching);
+      QCOMPARE(matching->run, 2);
+      QCOMPARE(matching->percent, 85);
+  }
+
+  void solveCompletion()
+  {
+      SolveProgress progress;
+      for(int result : {0, NINJA_E_OTHER, NINJA_E_CANCELLED, 1})
+      {
+          for(bool canceled : {false, true})
+          {
+              progress.reset(1);
+              QCOMPARE(progress.update(0, 100), 99);
+              QCOMPARE(progress.finish(result, canceled), result == 1 && !canceled);
+              QCOMPARE(progress.update(0, 100), -1);
+          }
+      }
+  }
+
+  void surfaceDownload() {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto destination = dir.filePath("chosen.tif");
+    auto release = std::make_shared<QSemaphore>();
+    auto started = std::make_shared<QSemaphore>();
+    auto paths = std::make_shared<QStringList>();
+    SurfaceInput surface(&ui, &bridge, nullptr,
+        [release, started, paths](QVector<double>, std::string, const QString &path) {
+          paths->append(path);
+          const bool first = paths->size() == 1;
+          started->release();
+          if (first) {
+            release->tryAcquire(1, 5000);
+            return QString("Discarded error");
+          }
+          return QFile::copy(qEnvironmentVariable("WINDNINJA_DATA") + "/hi.tif", path)
+                     ? QString() : QString("Cannot copy fixture");
+        });
+    ui.elevationFileTypeComboBox->setCurrentIndex(1);
+    ui.boundingBoxNorthLineEdit->setText("47");
+    ui.boundingBoxSouthLineEdit->setText("46");
+    ui.boundingBoxWestLineEdit->setText("-114");
+    ui.boundingBoxEastLineEdit->setText("-113");
+
+    QTimer timer;
+    bool cancel = true;
+    bool replace = false;
+    int prompts = 0;
+    bool responsive = false;
+    auto *pool = QThreadPool::globalInstance();
+    const int previousLimit = pool->maxThreadCount();
+    pool->setMaxThreadCount(2);
+    const auto restore = qScopeGuard([&] { pool->setMaxThreadCount(previousLimit); });
+    connect(&timer, &QTimer::timeout, &surface, [&] {
+      auto *modal = QApplication::activeModalWidget();
+      if (auto *dialog = qobject_cast<QFileDialog *>(modal)) {
+        if (!started->tryAcquire())
+          return;
+        if (cancel) {
+          dialog->reject();
+          return;
+        }
+        auto *edit = dialog->findChild<QLineEdit *>("fileNameEdit");
+        QVERIFY(edit);
+        edit->setText(destination);
+        QMetaObject::invokeMethod(dialog, "accept");
+      } else if (auto *box = qobject_cast<QMessageBox *>(modal)) {
+        ++prompts;
+        QCOMPARE(box->windowTitle(), QString("Replace file"));
+        if (replace) {
+          // Hold the only worker until the GUI processes the next event.
+          pool->setMaxThreadCount(1);
+          pool->start([release] { release->tryAcquire(1, 5000); });
+          QTimer::singleShot(0, &surface, [&] {
+            auto *progress = window.findChild<QProgressDialog *>();
+            responsive = progress && progress->isVisible() &&
+                         progress->labelText() == "Saving DEM file..." &&
+                         QFileInfo(destination).size() == 4;
+            release->release();
+          });
+        }
+        box->button(replace ? QMessageBox::Yes : QMessageBox::No)->click();
+      }
+    });
+    timer.start(10);
+    ui.surfaceInputDownloadButton->click();
+    QVERIFY(ui.surfaceInputDownloadButton->isEnabled());
+    cancel = false;
+    ui.surfaceInputDownloadButton->click();
+    // Create the destination after Save As closes, before processing completion.
+    QFile other(destination);
+    QVERIFY(other.open(QIODevice::NewOnly | QIODevice::WriteOnly));
+    QCOMPARE(other.write("keep"), 4);
+    other.close();
+    release->release();
+    QTRY_VERIFY(ui.surfaceInputDownloadButton->isEnabled());
+    QCOMPARE(prompts, 1);
+    QVERIFY(other.open(QIODevice::ReadOnly));
+    QCOMPARE(other.readAll(), QByteArray("keep"));
+    other.close();
+
+    replace = true;
+    ui.surfaceInputDownloadButton->click();
+    QTRY_VERIFY(ui.surfaceInputDownloadButton->isEnabled());
+    QCOMPARE(prompts, 2);
+    QVERIFY(responsive);
+    QCOMPARE(ui.elevationInputFileLineEdit->property("fullpath").toString(), destination);
+    QCOMPARE(paths->size(), 3);
+    for (const auto &path : *paths)
+      QTRY_VERIFY(!QFileInfo(path).dir().exists());
+  }
+
+  void mapPreferences() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+    MapBridge first;
+    QVERIFY(first.preferences().isEmpty());
+    QVariantMap values{{"basemap", "none"}, {"terrain", true}, {"scale", 1.25}};
+    first.savePreferences(values);
+    QTRY_COMPARE(MapBridge().preferences(), values);
+    values["terrain"] = false;
+    first.savePreferences(values);
+    first.flushPreferences();
+    QCOMPARE(MapBridge().preferences(), values);
+  }
+
+  void preferenceShutdown() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+    QFile source(":/map/index.html");
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    QString html = QString::fromUtf8(source.readAll());
+    const int startup = html.indexOf("<script id=\"startMap\">");
+    QVERIFY(startup > 0);
+    html.truncate(startup);
+    html += R"JS(<script>
+      new QWebChannel(qt.webChannelTransport, channel => {
+        const bridge = channel.objects.bridge;
+        window.channelForTest = bridge;
+        initializeMapView({
+          fitBounds(bounds, options) {
+            document.title = [element('basemap').value, element('terrain').checked, options.pitch].join('/');
+          }
+        }, bridge);
+      });
+    </script></body></html>)JS";
+    for (int session = 0; session < 2; ++session) {
+      MapBridge bridge;
+      if (!session)
+        bridge.savePreferences({{"terrain", true}});
+      QWebChannel channel;
+      channel.registerObject("bridge", &bridge);
+      QWebEngineView view;
+      view.page()->setWebChannel(&channel);
+      view.setHtml(html, QUrl("qrc:///map/index.html"));
+      QTRY_COMPARE(view.title(), session ? QString("none/false/0") : QString("streets/true/0"));
+      if (session)
+        break;
+      QSignalSpy finished(&bridge, &MapBridge::preferencesFinished);
+      // Request shutdown without waiting for WebChannel.
+      view.page()->runJavaScript(R"JS(
+        element('terrain').checked = false;
+        element('terrain').dispatchEvent(new Event('change'));
+        element('basemap').value = 'none';
+        element('basemap').dispatchEvent(new Event('change'));
+        // Simulate a stale WebChannel update queued before the final browser snapshot.
+        channelForTest.savePreferences({basemap: 'streets'});
+      )JS");
+      bridge.finishPreferences(view.page());
+      QTRY_COMPARE(finished.size(), 1);
+      bridge.savePreferences({{"basemap", "streets"}});
+      QCOMPARE(bridge.preferences()["basemap"].toString(), QString("none"));
+    }
+  }
+
   void cleanupTestCase() {
     state.setUi(nullptr);
     NinjaFinalize(nullptr);
+  }
+
+  void previousRuns()
+  {
+      QTemporaryDir dir;
+      QVERIFY(dir.isValid());
+      MapBridge map;
+      QSignalSpy ready(&map, &MapBridge::runsAvailable);
+      const auto archive = [](const QString &path, const QByteArray &json, double west = -114.0)
+      {
+          const auto driver = GetGDALDriverManager()->GetDriverByName("FlatGeobuf");
+          QVERIFY(driver);
+          const auto member = "/vsizip/{" + path.toUtf8() + "}/wind.fgb";
+          std::unique_ptr<GDALDataset> data(driver->Create(member.constData(), 0, 0, 0, GDT_Unknown, nullptr));
+          QVERIFY(data);
+          OGRSpatialReference crs;
+          QCOMPARE(crs.importFromEPSG(4326), OGRERR_NONE);
+          auto *layer = data->CreateLayer("wind", &crs, wkbLineString, nullptr);
+          QVERIFY(layer);
+          {
+              OGRLineString line;
+              line.addPoint(west, 46);
+              line.addPoint(west + 1, 47);
+              OGRFeature feature(layer->GetLayerDefn());
+              QCOMPARE(feature.SetGeometry(&line), OGRERR_NONE);
+              QCOMPARE(layer->CreateFeature(&feature), OGRERR_NONE);
+          }
+          data.reset();
+          auto *stream = VSIFOpenL(("/vsizip/{" + path.toUtf8() + "}/wind_legend.json").constData(), "wb");
+          QVERIFY(stream);
+          QCOMPARE(VSIFWriteL(json.data(), 1, json.size(), stream), size_t(json.size()));
+          QCOMPARE(VSIFCloseL(stream), 0);
+      };
+      const auto raw = dir.filePath("HRRR-11-02-2025_0100.fgbz");
+      const auto wind = dir.filePath("hill_11-02-2025_0100_100m.fgbz");
+      const auto point = dir.filePath("hill_point_11-02-2025_0100_100m.fgbz");
+      const auto domain = dir.filePath("ridge_point_270_10_100m.fgbz");
+      const QByteArray weather = R"({"weatherModel":"HRRR","validTimeUtc":"2025-11-02T08:00:00Z"})";
+      archive(raw, weather);
+      archive(wind, weather);
+      archive(point, R"({"validTimeUtc":"2025-11-02T07:00:00Z"})");
+      archive(domain, "{}");
+      archive(dir.filePath("other.fgbz"), R"({"weatherModel":"HRRR","validTimeUtc":"2025-11-02T07:00:00Z"})");
+      for(const auto &selection : {QStringList{raw}, QStringList{wind}, QStringList{raw, wind}})
+      {
+          map.loadPreviousRuns(QStringList{domain, point} + selection);
+          const auto batch = ready.takeFirst().first().toList();
+          QCOMPARE(batch.size(), 3);
+          QVERIFY(batch[0].toMap()["label"].toString().startsWith("Point\n11-02-2025 07:00"));
+          QVERIFY(!batch[0].toMap().contains("modelUrl"));
+          QCOMPARE(batch[1].toMap()["url"].toUrl(), QUrl::fromLocalFile(wind));
+          QCOMPARE(batch[1].toMap()["modelUrl"].toUrl(), QUrl::fromLocalFile(raw));
+          QCOMPARE(batch[2].toMap()["label"].toString(), QString("Domain average\nridge_point_270_10_100m"));
+          QVERIFY(!batch[2].toMap().contains("modelUrl"));
+      }
+      const auto untimed = dir.filePath("ridge.v2_point_100m.fgbz");
+      archive(untimed, "{}");
+      map.loadPreviousRuns({untimed});
+      const auto pointRun = ready.takeFirst().first().toList().first().toMap();
+      QCOMPARE(pointRun["label"].toString(), QString("Point\nridge.v2_point_100m"));
+      QCOMPARE(pointRun["name"].toString(), QString("ridge.v2_point_100m.fgbz"));
+
+      const QStringList domains{"ridge_270_10_11-02-2025_0100_100m.fgbz", "ridge_090_20_11-02-2025_0100_100m.fgbz"};
+      QStringList paths;
+      for(const auto &name : domains)
+      {
+          paths.append(dir.filePath(name));
+          archive(paths.last(), R"({"validTimeUtc":"2025-11-02T07:00:00Z"})");
+      }
+      map.setRuns(paths);
+      const auto batch = ready.takeFirst().first().toList();
+      QCOMPARE(batch.size(), domains.size());
+      for(int i = 0; i < domains.size(); ++i)
+          QVERIFY(batch[i].toMap()["label"].toString().startsWith("Domain average\n" + domains[i].chopped(5) + "\n11-02-2025 07:00"));
+      const auto distant = dir.filePath("distant_11-02-2025_0100_100m.fgbz");
+      archive(distant, weather, -105);
+      map.loadPreviousRuns({distant});
+      QVERIFY(!ready.takeFirst().first().toList().first().toMap().contains("modelUrl"));
+      map.loadPreviousRuns({raw, distant});
+      const auto separate = ready.takeFirst().first().toList();
+      QCOMPARE(separate.size(), 2);
+      QCOMPARE(separate.first().toMap()["url"].toUrl(), QUrl::fromLocalFile(wind));
+      QCOMPARE(separate.first().toMap()["modelUrl"].toUrl(), QUrl::fromLocalFile(raw));
+      QVERIFY(!separate.last().toMap().contains("modelUrl"));
+      archive(dir.filePath("second.fgbz"), weather);
+      map.loadPreviousRuns({raw});
+      const auto standalone = ready.takeFirst().first().toList().first().toMap();
+      QCOMPARE(standalone["url"].toUrl(), QUrl::fromLocalFile(raw));
+      QVERIFY(!standalone.contains("modelUrl"));
   }
 
   void timestepMetadata() {
@@ -94,17 +395,22 @@ private slots:
     const auto second = batch.last().toMap();
     QVERIFY(second["modelUrl"].toString().endsWith("late.fgbz"));
     for (const auto &item : batch)
-      QVERIFY(item.toMap()["label"].toString().startsWith("HRRR\n2025-11-02 01:00"));
-    QVERIFY(first["label"].toString().endsWith("(2025-11-02 07:00 UTC)"));
-    QVERIFY(second["label"].toString().endsWith("(2025-11-02 08:00 UTC)"));
+      QVERIFY(item.toMap()["label"].toString().startsWith("HRRR\n11-02-2025 01:00"));
+    QVERIFY(first["label"].toString().endsWith("(11-02-2025 07:00 UTC)"));
+    QVERIFY(second["label"].toString().endsWith("(11-02-2025 08:00 UTC)"));
 
+    QSignalSpy zoneChanges(&map, &MapBridge::timeZoneChanged);
+    QCOMPARE(map.property("timeZoneId").toString(), QString("America/Denver"));
     map.setTimeZone("");
+    QVERIFY(zoneChanges.isEmpty());
     QVERIFY(labels.isEmpty());
     map.setTimeZone("UTC");
+    QCOMPARE(zoneChanges.size(), 1);
+    QCOMPARE(map.property("timeZoneId").toString(), QString("UTC"));
     QCOMPARE(labels.size(), 1);
     const auto updated = labels.first().first().toStringList();
     QCOMPARE(updated.size(), 2);
-    QVERIFY(updated.first().startsWith("HRRR\n2025-11-02 07:00"));
+    QVERIFY(updated.first().startsWith("HRRR\n11-02-2025 07:00"));
     QVERIFY(runs.isEmpty());
     map.ready();
     QCOMPARE(runs.size(), 1);
@@ -133,13 +439,31 @@ private slots:
     html += R"JS(<script>
       function setupMapInputs() {}
       const picker = createRunPicker(run => {
-        document.title = run.modelUrl;
+        const labels = document.querySelectorAll('#runName, #runList button');
+        for (const label of labels) {
+          const time = label.querySelector('strong');
+          const stamp = label.textContent.split('\n').pop();
+          const utcStart = stamp.lastIndexOf(' (');
+          if (!time || utcStart < 0 || !stamp.startsWith('11-02-2025 01:00 ') ||
+              time.textContent !== stamp.slice(0, utcStart) ||
+              getComputedStyle(label).fontWeight !== '400') {
+            document.title = 'Incorrect timestep emphasis';
+            return;
+          }
+        }
+        element('counts').textContent = '12,345 cells';
+        const height = element('map').clientHeight;
+        statusText('Reading ' + 'long_station_run_'.repeat(8));
+        element('stationStatus').textContent = '15 stations';
+        const stable = height === element('map').clientHeight;
+        statusText('');
+        document.title = stable && height === element('map').clientHeight ? run.modelUrl : 'Map resized';
         picker.finish();
       });
       connectMap(picker, () => document.title = 'empty',
-                 {setPaintProperty() {}, fire() {}});
+                 {setPaintProperty() {}, fire() {}}, () => {});
     </script></body></html>)JS";
-    view.resize(900, 600);
+    view.resize(430, 600);
     view.show();
     view.setHtml(html, QUrl("qrc:///map/index.html"));
     QTRY_COMPARE(ready.size(), 1);
@@ -305,12 +629,11 @@ private slots:
     ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
     QVERIFY(ui.pointInitializationGroupBox->isChecked());
     QVERIFY(ui.stationSource->isEnabled());
-    QVERIFY(!ui.selectMapStations->isEnabled());
+    QVERIFY(!bridge.stationSetup()["active"].toBool());
     const double corners[] = {-115, 49, -110, 49, -110, 45, -115, 45};
     bridge.setDemCorners(corners, QSizeF(3000, 2000));
     QCOMPARE(bridge.setup()["demMeters"].toList(), QVariantList({3000.0, 2000.0}));
     point.resetDomain();
-    ui.selectMapStations->click();
     QVERIFY(bridge.stationSetup()["active"].toBool());
     const int rev = bridge.stationSetup()["revision"].toInt();
     const QVariantList rows{QVariantMap{{"id", "A"}, {"name", "Ridge"}},
@@ -338,8 +661,19 @@ private slots:
     QVERIFY(!state.isPointInitializationValid);
     ui.pointInitializationGroupBox->setChecked(true);
     QVERIFY(state.isPointInitializationValid);
+    QVERIFY(bridge.stationSetup()["active"].toBool());
+    ui.inputsStackedWidget->setCurrentWidget(ui.domainAveragePage);
+    QVERIFY(!bridge.stationSetup()["active"].toBool());
+    ui.inputsStackedWidget->setCurrentWidget(ui.pointInitializationPage);
+    QVERIFY(bridge.stationSetup()["active"].toBool());
+    QCOMPARE(ui.stationTable->rowCount(), 2);
+    QCOMPARE(bridge.stationSetup()["selected"].toStringList().size(), 2);
+    QVERIFY(!ui.stationAll->isEnabled());
+    ui.stationSource->setCurrentIndex(1);
+    QVERIFY(!bridge.stationSetup()["active"].toBool());
+    ui.stationSource->setCurrentIndex(0);
+    QVERIFY(bridge.stationSetup()["active"].toBool());
     point.resetDomain();
-    ui.selectMapStations->click();
     bridge.reportStations(rev, rows, true);
     QVERIFY(!ui.stationAll->isEnabled());
     bridge.chooseStations(rev, {"A"}, false);
@@ -366,6 +700,8 @@ private slots:
     QCOMPARE(point.setLocalFiles({legacy}), QString());
     QCOMPARE(ui.weatherStationDataTimestepsSpinBox->value(), 1);
     QVERIFY(!ui.weatherStationDataTimestepsSpinBox->isEnabled());
+    QCOMPARE(ui.stationStepMethod->currentIndex(), 1);
+    QVERIFY(!ui.stationStepMethod->isEnabled());
     checkArmy();
 
     QTemporaryDir dir;
@@ -386,6 +722,10 @@ private slots:
     QCOMPARE(ui.weatherStationDataStartDateTimeEdit->time(), QTime(14, 0));
     QCOMPARE(ui.weatherStationDataEndDateTimeEdit->time(), QTime(15, 0));
     QCOMPARE(ui.weatherStationDataTimestepsSpinBox->value(), 2);
+    QCOMPARE(ui.stationStepMethod->currentIndex(), 0);
+    ui.stationStepHours->setValue(2);
+    QCOMPARE(point.simulationTimes().size(), 2);
+    QCOMPARE(point.simulationTimes().first().secsTo(point.simulationTimes().last()), 3600);
     QVERIFY(!point.setLocalFiles({legacy, paths.first()}).isEmpty());
     QCOMPARE(ui.localStationList->count(), 2);
     checkArmy();
@@ -402,6 +742,33 @@ private slots:
     ui.pointInitializationGroupBox->setChecked(true);
     auto *steps = ui.weatherStationDataTimestepsSpinBox;
     auto *end = ui.weatherStationDataEndDateTimeEdit;
+    auto *start = ui.weatherStationDataStartDateTimeEdit;
+    QCOMPARE(ui.stationStepMethod->currentIndex(), 0);
+    QCOMPARE(ui.stationStepHours->value(), 1);
+    QVERIFY(!steps->isEnabled());
+    start->setDateTime(QDateTime(QDate(2025, 5, 20), QTime(8, 0), Qt::UTC));
+    end->setDateTime(start->dateTime().addSecs(7 * 3600));
+    const auto &times = point.simulationTimes();
+    QCOMPARE(times.size(), 8);
+    ui.stationStepHours->setValue(2);
+    QCOMPARE(times.size(), 5);
+    QCOMPARE(times.first().secsTo(times.last()), 8 * 3600);
+    QCOMPARE(end->time(), QTime(15, 0));
+    QVERIFY(ui.stationTimeSummary->text().contains("16:00"));
+    QCOMPARE(bridge.stationSetup()["period"].toMap()["end"].toLongLong(), times.last().toMSecsSinceEpoch());
+    QVERIFY(steps->isHidden());
+    QVERIFY(!ui.stationStepHours->isHidden());
+    QCOMPARE(ui.stationStepMethod->toolTip(), ui.stationStepHours->toolTip());
+    ui.stationStepMethod->setCurrentIndex(1);
+    QVERIFY(!steps->isHidden());
+    QVERIFY(ui.stationStepHours->isHidden());
+    QCOMPARE(ui.stationStepMethod->toolTip(), steps->toolTip());
+    QVERIFY(steps->isEnabled());
+    QVERIFY(!ui.stationStepHours->isEnabled());
+    steps->setValue(3);
+    QCOMPARE(times.size(), 3);
+    QCOMPARE(times.first().secsTo(times[1]), 3 * 3600 + 1800);
+    QCOMPARE(times.first().secsTo(times.last()), 7 * 3600);
     // Across spring forward these two wall times are one minute apart.
     ui.weatherStationDataStartDateTimeEdit->setDateTime(
         QDateTime(QDate(2025, 3, 9), QTime(1, 59), Qt::UTC));
@@ -410,10 +777,17 @@ private slots:
     QVERIFY(!state.isStationTimeValid);
     steps->setValue(2);
     QVERIFY(state.isStationTimeValid);
+    const auto period = [&]
+    { return bridge.stationSetup()["period"].toMap(); };
+    const auto first = period()["start"].toLongLong();
+    QCOMPARE(period()["end"].toLongLong() - first, 60000LL);
     end->setTime(QTime(1, 30));
+    QVERIFY(period().isEmpty());
     QVERIFY(!state.isStationTimeValid);
     steps->setValue(1);
     QVERIFY(!end->isEnabled());
+    QCOMPARE(period()["start"].toLongLong(), first - 43200000LL);
+    QCOMPARE(period()["end"].toLongLong(), first + 43200000LL);
     QVERIFY(state.isStationTimeValid);
     ui.pointInitializationGroupBox->setChecked(false);
   }
@@ -422,6 +796,14 @@ private slots:
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     WeatherModelInput weather(&ui);
+    auto *models = ui.weatherModelComboBox;
+    const int forecast = models->currentIndex();
+    const int pastcast = models->findText("PASTCAST", Qt::MatchContains);
+    QVERIFY(pastcast >= 0);
+    models->setCurrentIndex(pastcast);
+    QVERIFY(ui.weatherModelSpinBox->isHidden());
+    models->setCurrentIndex(forecast);
+    QVERIFY(!ui.weatherModelSpinBox->isHidden());
     ui.weatherModelGroupBox->setChecked(true);
     ui.elevationInputFileLineEdit->setProperty("fullpath", dir.filePath("dem.tif"));
     const QString folder = ui.weatherModelComboBox->currentText() +

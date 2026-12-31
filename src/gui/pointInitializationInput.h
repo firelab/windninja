@@ -42,6 +42,7 @@ public:
     PointInitializationInput(Ui::MainWindow *ui, MapBridge *bridge, QObject *parent = nullptr);
     void resetDomain();
     bool prepareStations();
+    const QList<QDateTime> &simulationTimes() const { return times; }
     QString setLocalFiles(const QStringList &paths);
     NinjaErr makeArmy(NinjaArmyH *army, char **options);
 
@@ -61,7 +62,8 @@ private:
     bool allowInitialActivation = true;
     bool ready = false;
     bool failed = false;
-    QDateTime start, end;
+    QList<QDateTime> times;
+    bool useStepSize = true;
     QMap<QString, QVariantMap> inView;
     QMap<QString, QVariantMap> selected;
 

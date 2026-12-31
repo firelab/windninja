@@ -310,8 +310,9 @@ int NinjaGDALVectorOutput(const char *pszDriver, // GDAL vector driver name
   }
   hDS = GDALCreate(hWorkDrv, pszFilename, spd.get_nCols(), spd.get_nRows(), 3,
                    GDT_Byte, 0);
-  if (hDS == 0) {
-    return rc;
+  if(hDS == 0)
+  {
+      return 1;
   }
 
   hSRS = OSRNewSpatialReference(spd.prjString.c_str());
@@ -323,6 +324,11 @@ int NinjaGDALVectorOutput(const char *pszDriver, // GDAL vector driver name
       GDALClose(hDS);
       return 1;
     }
+#if GDAL_VERSION_MAJOR >= 3
+    // Grid coordinates and KML both use x/y order, including longitude before latitude.
+    OSRSetAxisMappingStrategy(hSRS, OAMS_TRADITIONAL_GIS_ORDER);
+    OSRSetAxisMappingStrategy(hDstSRS, OAMS_TRADITIONAL_GIS_ORDER);
+#endif
     hCT = OCTNewCoordinateTransformation(hSRS, hDstSRS);
   } else {
     hDstSRS = OSRClone(hSRS);

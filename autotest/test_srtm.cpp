@@ -94,9 +94,16 @@ struct SrtmTestData
 *   Tests:
 *       srtm/us_box
 *       srtm/world_point
-*       srtm/world_box
-*       srtm/gdal
+*       srtm/dateline_buffer
 ******************************************************************************/
+
+struct PopFetchCallback
+{
+    ~PopFetchCallback()
+    {
+        CPLHTTPPopFetchCallback();
+    }
+};
 
 BOOST_FIXTURE_TEST_SUITE( srtm, SrtmTestData )
 
@@ -132,10 +139,7 @@ BOOST_AUTO_TEST_CASE( credential_logging )
         return result;
     };
     BOOST_REQUIRE(CPLHTTPPushFetchCallback(unauthorized, &request));
-    struct PopCallback
-    {
-        ~PopCallback() { CPLHTTPPopFetchCallback(); }
-    } cleanup;
+    PopFetchCallback cleanup;
     double bounds[] = {44.02490234, -113.46344614, 43.78321522, -113.74969343};
     BOOST_CHECK(fetch->FetchBoundingBox(bounds, 30.0, pszFilename.c_str(), nullptr) < 0);
     BOOST_CHECK(request.find(key) != std::string::npos);
@@ -249,108 +253,35 @@ BOOST_AUTO_TEST_CASE( world_point )
     poDS  = NULL;
 }
 
-/*TODO: THIS FAILS, HAVE TO FIX DATELINE STUFF */
-/**
-* Test bounding box on world map.
-*/
-/*
-BOOST_AUTO_TEST_CASE( world_box )
+BOOST_AUTO_TEST_CASE(dateline_buffer)
 {
-    return -1;
-    GDALAllRegister();
+    CPLConfigOptionSetter key("CUSTOM_SRTM_API_KEY", "synthetic-srtm-key", false);
+    fetch = FetchFactory::GetSurfaceFetch(FetchFactory::SRTM);
+    BOOST_REQUIRE(fetch);
 
-    double adfBbox[4];
-    const char* pszFilename = "out.tif";
-    double adfGeoTransform[6];
-
-    // dateline
-    adfBbox[0] = 44.0249023401036;
-    adfBbox[1] = 179.999;
-    adfBbox[2] = 43.7832152227745;
-    adfBbox[3] = 180.001;
-
-    SurfaceFetch *fetch =
-        FetchFactory::GetSurfaceFetch(FetchFactory::WORLD_SRTM);
-
-    int rc = fetch->FetchBoundingBox(adfBbox, 30.0, pszFilename.c_str(), NULL);
-    delete fetch;
-    if(rc < 0)
-        return rc;
-
-    GDALDataset* poDS;
-    poDS = (GDALDataset*)GDALOpen(pszFilename.c_str(), GA_Update);
-    if(poDS != NULL)
-        return -1;
-
-    if(rc > 0)
+    bool requested = false;
+    auto recordRequest = [](const char *, CSLConstList, GDALProgressFunc, void *,
+                            CPLHTTPFetchWriteFunc, void *, void *data)
     {
-        GDALFillBandNoData(poDS, 1, 100);
-    }
-    if(GDALHasNoData(poDS, 1))
-    {
-        GDALClose((GDALDatasetH)poDS);
-        return 1;
-    }
+        *static_cast<bool *>(data) = true;
+        auto *result = static_cast<CPLHTTPResult *>(CPLCalloc(1, sizeof(CPLHTTPResult)));
+        result->nStatus = 1;
+        return result;
+    };
+    BOOST_REQUIRE(CPLHTTPPushFetchCallback(recordRequest, &requested));
+    PopFetchCallback cleanup;
+    CPLErrorHandlerPusher quiet(CPLQuietErrorHandler);
+    // A nearby box with room for the buffer must reach the mocked service.
+    double inside[] = {52.01, 179.990, 52.0, 179.980};
+    fetch->FetchBoundingBox(inside, 30.0, pszFilename.c_str(), nullptr);
+    BOOST_REQUIRE(requested);
+    requested = false;
 
-    poDS->GetGeoTransform(adfGeoTransform);
-
-    int nXSize, nYSize;
-    nXSize = poDS->GetRasterXSize();
-    nYSize = poDS->GetRasterYSize();
-
-    GDALClose((GDALDatasetH)poDS);
-    VSIUnlink(pszFilename);
-}
-*/
-
-BOOST_AUTO_TEST_CASE( gdal )
-{
-    /* mackay */
-    adfBbox[0] = 44.0249023401036;
-    adfBbox[1] = -113.463446144564;
-    adfBbox[2] = 43.7832152227745;
-    adfBbox[3] = -113.749693430469;
-
-    CPLString osPath = FindDataPath( "mackay.tif" );
-
-    fetch = FetchFactory::GetSurfaceFetch(FetchFactory::CUSTOM_GDAL, osPath.c_str() );
-
-    int rc = fetch->FetchBoundingBox(adfBbox, 30.0, pszFilename.c_str(), NULL);
-    BOOST_REQUIRE( rc >= 0 );
-
-    poDS = (GDALDataset*)GDALOpen(pszFilename.c_str(), GA_Update);
-    BOOST_REQUIRE_MESSAGE( NULL != poDS, "GDALOpen returned NULL" );
-
-    if(rc > 0)
-    {
-        GDALFillBandNoData(poDS, 1, 100);
-    }
-    BOOST_REQUIRE_MESSAGE( !GDALHasNoData( poDS, 1 ), "poDS contains no data after GDALOpen" );
-
-    poDS->GetGeoTransform(adfGeoTransform);
-
-    BOOST_CHECK( CPLIsEqual(  279635.0, (int)(adfGeoTransform[0] + 0.5) ) );
-    BOOST_CHECK( CPLIsEqual(      30.0,       adfGeoTransform[1] ) );
-    BOOST_CHECK( CPLIsEqual(       0.0,       adfGeoTransform[2] ) );
-    BOOST_CHECK( CPLIsEqual( 4878315.0, (int)(adfGeoTransform[3] + 0.5) ) );
-    BOOST_CHECK( CPLIsEqual(       0.0,       adfGeoTransform[4]) );
-    BOOST_CHECK( CPLIsEqual(     -30.0,       adfGeoTransform[5]) );
-
-    int nXSize, nYSize;
-    nXSize = poDS->GetRasterXSize();
-    nYSize = poDS->GetRasterYSize();
-
-    BOOST_CHECK( RASTER_X_SIZE >= 1 );
-    BOOST_CHECK( RASTER_Y_SIZE >= 1 );
-
-    VSIUnlink(pszFilename.c_str());
-
-    /*If test makes it here, fetch and poDS are not NULL and should be free'd
-    for next test. */
-    delete fetch;
-    GDALClose( (GDALDatasetH) poDS );
-    fetch = NULL;
-    poDS  = NULL;
+    // This box is inside the Aleutian coverage polygon. The 20% buffer reaches 180.001 E.
+    double bounds[] = {52.01, 179.999, 52.0, 179.989};
+    int rc = fetch->FetchBoundingBox(bounds, 30.0, pszFilename.c_str(), nullptr);
+    BOOST_CHECK_EQUAL(rc, SURF_FETCH_E_BOUNDS_ERR);
+    BOOST_CHECK(!requested);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

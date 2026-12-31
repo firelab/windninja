@@ -45,6 +45,7 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
+#include "solveProgress.h"
 #include <QProgressDialog>
 #include <QMessageBox>
 #include <QMainWindow>
@@ -127,6 +128,8 @@ private:
     QWebEngineView *webEngineView;
     QWebChannel *webChannel;
     MapBridge *mapBridge;
+    bool closingMap = false;
+    bool mapSaved = false;
     SurfaceInput *surfaceInput;
     MenuBar *menuBar;
     ServerBridge *serverBridge;
@@ -138,12 +141,10 @@ private:
     NinjaArmyH *ninjaArmy;
     NinjaErr ninjaErr;
 
-    std::vector<int> runProgress;
-    int totalProgress;
-    int maxProgress;
+    SolveProgress solveProgress;
 
     QProgressDialog *progressDialog;
-    QFutureWatcher<int> *futureWatcher;
+    QFutureWatcher<int> *futureWatcher = nullptr;
 
     QDir outputDir;
 

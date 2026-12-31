@@ -46,7 +46,7 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
             -DPHONE_HOME_QUERIES=OFF -DSUPRESS_WARNINGS=ON -DSKIP_GETDATE=ON -DDISABLE_THREDDS_UPDATE=ON \
-            -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON -DOPENMP_SUPPORT=ON \
+            -DBUILD_TESTING=ON -DRUN_CFG_TESTS=ON -DNINJA_GDAL_OUTPUT=ON -DOPENMP_SUPPORT=ON \
             -DWITH_LCP_CLIENT=ON -DNINJA_CLI=ON -DNINJAFOAM=ON -DNINJA_GUI=ON -DNODE_EXECUTABLE="$(command -v node)"
       - name: Build
         run: cmake --build build --parallel 4
