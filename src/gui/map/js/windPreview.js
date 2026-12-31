@@ -209,12 +209,23 @@ function createRunPicker(load) {
         button.setAttribute('aria-expanded', 'false');
     }
 
+    function renderLabel(target, label) {
+        const local = /^\d{2}-\d{2}-\d{4} \d{2}:\d{2} .+?(?= \(.* UTC\)$)/m.exec(label);
+        if (!local) {
+            target.textContent = label;
+            return;
+        }
+        const time = document.createElement('strong');
+        time.textContent = local[0];
+        target.replaceChildren(label.slice(0, local.index), time, label.slice(local.index + local[0].length));
+    }
+
     function update(loading) {
         previous.disabled = loading || index <= 0;
         next.disabled = loading || index < 0 || index === runs.length - 1;
         button.disabled = loading || runs.length < 2;
         const label = list.children[index]?.textContent || 'Select a timestep';
-        element('runName').textContent = label;
+        renderLabel(element('runName'), label);
         button.title = label;
         button.setAttribute('aria-label', 'Simulation run · ' + label);
     }
@@ -326,8 +337,8 @@ function createRunPicker(load) {
         for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
         names.forEach((name, i) => {
             // The same filename can occur in multiple output directories.
-            list.children[i].textContent = counts.get(name) > 1
-                ? labels[i] + '\n' + decodeURI(runs[i].url) : name;
+            renderLabel(list.children[i], counts.get(name) > 1
+                ? labels[i] + '\n' + decodeURI(runs[i].url) : name);
         });
         update(button.disabled);
     }
@@ -360,7 +371,8 @@ function restoreMapPreferences(bridge) {
         'fire-active', 'fire-recent', 'fire-modis', 'fire-viirs', 'stations', 'vectors',
         'stationInputOpacity', 'stationInputThickness', 'stationInputLength',
         'windOpacity', 'windThickness', 'windLength', 'spacing', 'particles', 'particleDensity',
-        'particleSpeed', 'showLegend', 'model', 'modelOpacity', 'modelThickness', 'modelLength',
+        'particleSpeed', 'particleThickness', 'showLegend', 'model', 'modelOpacity', 'modelThickness', 'modelLength',
+        'modelParticles', 'modelParticleDensity', 'modelParticleSpeed', 'modelParticleThickness',
         'windRaster', 'windRasterOpacity', 'modelRaster', 'modelRasterOpacity']) {
         const control = element(id);
         const value = saved[id];
@@ -501,6 +513,24 @@ function bindPercent(id, apply) {
     input.oninput();
 }
 
+function speedRasterCanvas(width, height, pixels) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0);
+
+    // MapLibre requests missing mipmaps for square power-of-two canvas textures.
+    // Double each column without interpolation, keeping the same geographic bounds.
+    if (width !== height || !Number.isInteger(Math.log2(width))) return canvas;
+    const expanded = document.createElement('canvas');
+    expanded.width = width * 2;
+    expanded.height = height;
+    const context = expanded.getContext('2d');
+    context.imageSmoothingEnabled = false;
+    context.drawImage(canvas, 0, 0, expanded.width, height);
+    return expanded;
+}
+
 function setupSpeedRaster(map, id) {
     const toggle = element(id);
     const opacity = element(id + 'Opacity');
@@ -525,10 +555,7 @@ function setupSpeedRaster(map, id) {
         if (!enabled || !field) return;
         try {
             const {width, height, pixels, coordinates} = field.speedRaster();
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            canvas.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0);
+            const canvas = speedRasterCanvas(width, height, pixels);
             map.addSource(id, {type: 'canvas', canvas, animate: false, coordinates});
             const before = id === 'modelRaster' && map.getLayer('windRaster') ? 'windRaster' : 'wind-halo';
             map.addLayer({id, type: 'raster', source: id, paint: {
@@ -543,11 +570,17 @@ function setupSpeedRaster(map, id) {
     };
 }
 
-// Read the paired initialization archive only when either model display needs it.
-function setupModelWinds(map, popup) {
+// Read the paired initialization archive only when a model display needs it.
+function setupModelWinds(map, popup, modelTracer) {
     const group = element('modelResults');
     const toggle = element('model');
     const status = element('modelStatus');
+    const particles = element('modelParticles');
+    const flowStatus = element('modelFlowStatus');
+    bindPercent('modelParticleDensity', scale => modelTracer.density = scale);
+    bindPercent('modelParticleSpeed', scale => modelTracer.speed = scale);
+    bindPercent('modelParticleThickness', scale => modelTracer.thickness = scale);
+    let flowField;
     const raster = element('modelRaster');
     const updateRaster = setupSpeedRaster(map, 'modelRaster');
     const empty = {type: 'FeatureCollection', features: []};
@@ -574,7 +607,15 @@ function setupModelWinds(map, popup) {
         element('modelOptions').disabled = !visible;
         map.setLayoutProperty('model-arrows', 'visibility', visible ? 'visible' : 'none');
         updateRaster(current.field);
-        if (!visible && (!raster.checked || raster.disabled)) {
+        const flowing = particles.checked && !particles.disabled;
+        const nextField = flowing ? current.field : undefined;
+        if (nextField !== flowField) {
+            flowField = nextField;
+            element('modelParticlesOptions').disabled = !flowField;
+            const active = modelTracer.setField(flowField);
+            flowStatus.textContent = flowField && !active ? 'No moving wind on a complete grid patch' : '';
+        }
+        if (!visible && !flowing && (!raster.checked || raster.disabled)) {
             status.textContent = '';
             return;
         }
@@ -594,11 +635,16 @@ function setupModelWinds(map, popup) {
         }).catch(error => {
             if (run !== current) return;
             group.hidden = true;
-            toggle.checked = raster.checked = false;
+            toggle.checked = raster.checked = particles.checked = false;
             update();
             status.textContent = 'Model winds unavailable. ' + error.message;
         });
     }
+    let particlesPreferred = particles.checked;
+    particles.onchange = () => {
+        particlesPreferred = particles.checked;
+        return update();
+    };
     let rasterPreferred = raster.checked;
     raster.onchange = () => {
         rasterPreferred = raster.checked;
@@ -614,7 +660,8 @@ function setupModelWinds(map, popup) {
         const rows = legend?.recorded ? null : legend?.rows;
         current = {url: file?.modelUrl, units: legend?.unit || speedUnit(file?.units), rows};
         const available = Boolean(current.url && rows?.length);
-        group.hidden = toggle.disabled = raster.disabled = !available;
+        group.hidden = toggle.disabled = raster.disabled = particles.disabled = !available;
+        particles.checked = available && particlesPreferred;
         toggle.checked = available && preferred;
         raster.checked = available && rasterPreferred;
         map.getSource('model-wind').setData(empty);
@@ -648,6 +695,7 @@ function startMap() {
     map.addControl({onAdd: () => extents, onRemove: () => extents.remove()}, 'top-left');
     new ResizeObserver(() => map.resize()).observe(element('map'));
     const popup = new maplibregl.Popup();
+    const modelTracer = new WindTracer(element('modelFlow'), map);
     const tracer = new WindTracer(element('flow'), map);
     let field, filename, units, setModel, setStationInputs;
     let updateRaster;
@@ -790,6 +838,7 @@ function startMap() {
             element('factor').value = Number(scale.value).toFixed(1) + '×';
             map.setTerrain(terrain.checked ? {source: 'elevation', exaggeration: Number(scale.value)} : null);
             tracer.restart();
+            modelTracer.restart();
         }
         scale.oninput = updateTerrain;
         terrain.disabled = false;
@@ -839,7 +888,7 @@ function startMap() {
             updateTerrain();
             updateRaster = setupSpeedRaster(map, 'windRaster');
             raster.onchange = () => updateRaster(field);
-            setModel = setupModelWinds(map, popup);
+            setModel = setupModelWinds(map, popup, modelTracer);
             bindPercent('windOpacity', scale => {
                 for (const id of ['wind-halo', 'arrows'])
                     map.setPaintProperty(id, 'line-opacity', scale);
@@ -851,6 +900,7 @@ function startMap() {
             bindPercent('windLength');
             bindPercent('particleDensity', scale => tracer.density = scale);
             bindPercent('particleSpeed', scale => tracer.speed = scale);
+            bindPercent('particleThickness', scale => tracer.thickness = scale);
             spacing.onchange({target: spacing});
             updateVectors();
             setupFireLayers(map, popup);

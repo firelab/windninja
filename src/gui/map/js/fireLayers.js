@@ -160,7 +160,7 @@ function setupFireLayers(map, popup) {
                     controller.signal, map.getZoom());
                 if (controller.signal.aborted) return;
                 display(rows);
-                status.textContent = partial ? 'Partial results · zoom in' : perimeter ? '' : rows.length.toLocaleString();
+                status.textContent = partial ? 'Partial results · zoom in' : '';
             } catch (error) {
                 if (controller.signal.aborted) return;
                 display(null);
