@@ -79,6 +79,8 @@ private slots:
     ui.boundingBoxEastLineEdit->setText("-113");
 
     QTimer timer;
+    const auto invalidPath = dir.filePath(".tif");
+    bool warned = false;
     bool cancel = true;
     bool replace = false;
     int prompts = 0;
@@ -90,7 +92,7 @@ private slots:
     connect(&timer, &QTimer::timeout, &surface, [&] {
       auto *modal = QApplication::activeModalWidget();
       if (auto *dialog = qobject_cast<QFileDialog *>(modal)) {
-        if (!started->tryAcquire())
+        if ((!warned || replace) && !started->tryAcquire())
           return;
         if (cancel) {
           dialog->reject();
@@ -98,9 +100,14 @@ private slots:
         }
         auto *edit = dialog->findChild<QLineEdit *>("fileNameEdit");
         QVERIFY(edit);
-        edit->setText(destination);
+        edit->setText(warned ? destination : invalidPath);
         QMetaObject::invokeMethod(dialog, "accept");
       } else if (auto *box = qobject_cast<QMessageBox *>(modal)) {
+        if (box->windowTitle() == "Invalid file name") {
+          warned = true;
+          box->accept();
+          return;
+        }
         ++prompts;
         QCOMPARE(box->windowTitle(), QString("Replace file"));
         if (replace) {
@@ -123,6 +130,8 @@ private slots:
     QVERIFY(ui.surfaceInputDownloadButton->isEnabled());
     cancel = false;
     ui.surfaceInputDownloadButton->click();
+    QVERIFY(warned);
+    QVERIFY(!QFile::exists(invalidPath));
     // Create the destination after Save As closes, before processing completion.
     QFile other(destination);
     QVERIFY(other.open(QIODevice::NewOnly | QIODevice::WriteOnly));

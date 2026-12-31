@@ -382,16 +382,25 @@ void SurfaceInput::surfaceInputDownloadButtonClicked()
     dialog.setDefaultSuffix("tif");
     // Confirm replacement only when the completed file is ready to save.
     dialog.setOption(QFileDialog::DontConfirmOverwrite);
-    if(dialog.exec() != QDialog::Accepted)
+    QString destination;
+    while(true)
     {
-        ui->surfaceInputDownloadButton->setEnabled(true);
-        emit writeToConsoleSignal("DEM download discarded.");
-        return;
-    }
+        if(dialog.exec() != QDialog::Accepted)
+        {
+            ui->surfaceInputDownloadButton->setEnabled(true);
+            emit writeToConsoleSignal("DEM download discarded.");
+            return;
+        }
 
-    QString destination = dialog.selectedFiles().first();
-    if(!destination.endsWith(".tif", Qt::CaseInsensitive))
-        destination += ".tif";
+        destination = dialog.selectedFiles().value(0);
+        if(!destination.endsWith(".tif", Qt::CaseInsensitive))
+            destination += ".tif";
+        if(!QFileInfo(destination).completeBaseName().trimmed().isEmpty())
+            break;
+
+        QMessageBox::warning(ui->centralwidget, tr("Invalid file name"),
+                             tr("Enter a file name before the .tif extension."));
+    }
 
     auto *progress = new QProgressDialog(tr("Downloading DEM file..."), QString(), 0, 0, ui->centralwidget);
     progress->setWindowModality(Qt::WindowModal);
