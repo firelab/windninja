@@ -157,6 +157,7 @@ int main(int argc, char *argv[])
     }
 
     int result = app.exec();
+    delete w;
 
     ninjaErr = NinjaFinalize(options);
     if(ninjaErr != NINJA_SUCCESS)
