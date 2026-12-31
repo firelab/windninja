@@ -41,6 +41,7 @@
 #include <QDebug>
 #include <QFuture>
 #include <QTemporaryDir>
+#include <functional>
 #include <memory>
 #include <QFutureWatcher>
 #include <QProgressDialog>
@@ -52,10 +53,10 @@ class SurfaceInput : public QObject
   Q_OBJECT
 
 public:
-    SurfaceInput(Ui::MainWindow* ui,
-                    MapBridge* mapBridge,
-                    QObject* parent = nullptr);
-    ~SurfaceInput() override;
+    using FetchFunction = std::function<QString(QVector<double>, std::string, const QString &)>;
+    SurfaceInput(Ui::MainWindow *ui,
+                 MapBridge *mapBridge,
+                 QObject *parent = nullptr, FetchFunction fetch = fetchDEMFile);
     double computeMeshResolution(int index, bool isMomemtumChecked);
     void updateMeshResolutionByUnits();
     void setInputFileDir(QString dir);
@@ -82,7 +83,6 @@ private slots:
     void elevationInputFileDownloadButtonClicked();
     void elevationInputFileLineEditTextChanged(const QString &arg1);
     void meshResolutionComboBoxCurrentIndexChanged(int index);
-    void fetchDEMFinished();
     void timeZoneDetailsCheckBoxClicked();
     void timeZoneComboBoxCurrentIndexChanged(int index);
     void timeZoneAllZonesCheckBoxClicked();
@@ -91,12 +91,10 @@ private:
     Ui::MainWindow *ui;
     MapBridge *mapBridge;
 
-    QProgressDialog *progress;
-    QFutureWatcher<int> futureWatcher;
-    std::unique_ptr<QTemporaryDir> downloadDir;
-    QString downloadMessage;
-
-    QString pendingDownloadDemFilePath;
+    static QString fetchDEMFile(QVector<double> bounds, std::string type, const QString &file);
+    FetchFunction fetch;
+    void saveDownloadedDem(std::shared_ptr<QTemporaryDir> directory, const QString &destination, QProgressDialog *progress);
+    void loadDownloadedDem(const QString &destination);
 
     QString inputFileDir;
 
@@ -108,7 +106,6 @@ private:
 
     QString fetchTimeZoneDetails(QString currentTimeZone);
     QVector<QVector<QString>> fetchAllTimeZones(bool isShowAllTimeZonesSelected);
-    int fetchDEMFile(QVector<double> boundingBox, std::string demFile, double resolution, std::string fetchType);
     bool checkAndFillDownloadedDemNoDataValues(const QString demFilePath);
     bool checkAndFillToBeOpenedDemNoDataValues(const QString demFilePath, QString& nanFilledDemFilePath);
     bool loadDemMetadata(const QString demFilePath);
