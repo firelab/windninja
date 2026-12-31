@@ -15,7 +15,7 @@ test('DEM drag direction does not change geographic bounds or swap longitude and
 
 test('replacing or clearing a DEM removes its old raster and keeps wind above the image', () => {
     let ready, image, layer, before;
-    const controls = {showDem: {checked: true}, demStatus: {}, demPercent: {}, demOpacity: {value: '42'}};
+    const controls = {demLayer: {}, showDem: {checked: true}, demStatus: {}, demPercent: {}, demOpacity: {value: '42'}};
     const {setupDemOverlay} = viewer(['mapSetup'], {element: id => controls[id]});
     setupDemOverlay({
         getSource: () => image, getLayer: () => layer,
@@ -26,16 +26,25 @@ test('replacing or clearing a DEM removes its old raster and keeps wind above th
         setLayoutProperty() {}
     }, {demReady: {connect(fn) { ready = fn; }}, requestDem() {}});
     const corners = [[-115, 49], [-113, 49], [-113, 45], [-115, 45]];
+    ready({name: 'unavailable'});
+    assert.equal(controls.demLayer.hidden, true);
     ready({url: 'first', corners});
+    assert.equal(controls.demLayer.hidden, false);
+    controls.showDem.checked = false;
+    controls.showDem.onchange();
+    assert.equal(controls.demOpacity.disabled, true);
+    assert.equal(controls.demLayer.hidden, false);
     assert.equal(controls.demPercent.textContent, '42%');
     assert.equal(layer.paint['raster-opacity'], 0.42);
     ready({url: 'second', corners});
+    assert.equal(controls.demOpacity.disabled, true);
     assert.equal(image.url, 'second');
     assert.deepEqual(image.coordinates, corners);
     assert.equal(before, 'wind-halo');
     assert.equal(layer.paint['raster-opacity'], 0.42);
     ready({});
     assert.equal(image, null);
+    assert.equal(controls.demLayer.hidden, true);
     assert.equal(controls.showDem.disabled, true);
 });
 
@@ -76,7 +85,7 @@ test('measurements follow the selection, then the DEM boundary and its visibilit
         addTo() { markers.add(this); return this; }
         remove() { markers.delete(this); }
     }
-    const controls = {boundary: {checked: true}, setupTools: {}, fitDomain: {}, drawHint: {}};
+    const controls = {boundaryRow: {}, boundary: {checked: true}, setupTools: {}, fitDomain: {}, drawHint: {}};
     const page = viewer(['mapSetup'], {
         element: id => controls[id], document: {createElement: () => ({})},
         maplibregl: {Marker, LngLatBounds: class { extend() {} }}, mapPadding() {}
@@ -94,16 +103,21 @@ test('measurements follow the selection, then the DEM boundary and its visibilit
         getSource: () => ({setData() {}})
     }, bridge);
     assert.equal(markers.size, 2);
+    assert.equal(controls.boundaryRow.hidden, true);
     assert.match([...markers][1].node.textContent, /55\.8 km/);
     bridge.setup = {box: [], dem: [[-114, 60], [-114, 59], [-115, 59], [-115, 60]],
         demMeters: [55000, 111000]};
     sync();
     assert.equal(markers.size, 2);
     assert.match([...markers][0].node.textContent, /111\.0 km/);
+    assert.equal(controls.boundaryRow.hidden, false);
     controls.boundary.checked = false;
     controls.boundary.onchange();
     assert.equal(markers.size, 0);
     controls.boundary.checked = true;
     controls.boundary.onchange();
     assert.equal(markers.size, 2);
+    bridge.setup = {box: [], dem: []};
+    sync();
+    assert.equal(controls.boundaryRow.hidden, true);
 });

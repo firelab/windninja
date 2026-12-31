@@ -157,7 +157,7 @@ function setupMapInputs(map, bridge) {
         if (state.drawing || rectangle) expandLayers(false);
         canvas.style.cursor = state.drawing || rectangle ? 'crosshair' : '';
         updateFit();
-        boundary.disabled = !state.dem.length;
+        element('boundaryRow').hidden = boundary.disabled = !state.dem.length;
         outline('dem', state.dem);
         renderBox();
         if (changed && !fit.disabled && !state.drawing) fitDomain();
@@ -355,7 +355,7 @@ function setupDemOverlay(map, bridge) {
     bridge.demReady.connect(image => {
         if (map.getLayer('dem-image')) map.removeLayer('dem-image');
         if (map.getSource('dem-image')) map.removeSource('dem-image');
-        toggle.disabled = opacity.disabled = !image.url;
+        element('demLayer').hidden = toggle.disabled = opacity.disabled = !image.url;
         status.textContent = image.name || '';
         if (!image.url) {
             if (image.name) status.textContent += ' · DEM preview unavailable';
