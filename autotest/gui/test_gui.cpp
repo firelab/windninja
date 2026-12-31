@@ -1,3 +1,4 @@
+#include "consoleDock.h"
 #include "comboPopupFilter.h"
 #include "solveProgress.h"
 #include "appState.h"
@@ -45,6 +46,35 @@ class GuiTest : public QObject {
   }
 
 private slots:
+    void consoleDock()
+    {
+        auto *dock = setupConsoleDock(&ui);
+        window.show();
+        QVERIFY(dock->isVisible());
+        QCOMPARE(ui.MapSplitter->count(), 2);
+        QCOMPARE(ui.MapSplitter->widget(1), ui.mapPanelWidget);
+        auto *host = qobject_cast<QMainWindow *>(ui.MapSplitter->widget(0));
+        QVERIFY(host);
+        QVERIFY(!host->isWindow());
+        QCOMPARE(host->centralWidget(), ui.InputsSplitter);
+        QCOMPARE(host->dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+
+        ui.consoleTextEdit->append("first");
+        dock->setFloating(true);
+        QVERIFY(dock->isFloating());
+        QVERIFY(dock->close());
+        QVERIFY(!ui.enableConsoleOutputAction->isChecked());
+        ui.consoleTextEdit->append("second");
+        ui.enableConsoleOutputAction->trigger();
+        QVERIFY(dock->isVisible());
+        QVERIFY(dock->isFloating());
+        dock->setFloating(false);
+        QVERIFY(!dock->isFloating());
+        QCOMPARE(ui.consoleTextEdit->toPlainText(), QStringLiteral("first\nsecond"));
+        ui.enableConsoleOutputAction->trigger();
+        QVERIFY(dock->isHidden());
+    }
+
     void comboPopupPlacement()
     {
         QComboBox combo;
