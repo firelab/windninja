@@ -42,13 +42,16 @@
     #layersToggle::after { content: '−'; font-size: 16px; }
     #layersToggle[aria-expanded="false"]::after { content: '+'; }
     #layerBody { width: 234px; max-width: 100%; overflow: auto; overscroll-behavior: contain; }
-    section { border-top: 1px solid var(--edge); padding: 10px 13px; }
-    h2 { font-size: 12px; color: var(--heading); margin: 0 0 6px; }
-    section label { min-height: 25px; }
-    section select { min-width: 0; max-width: 100%; flex: 1; padding: 4px; }
-    section input { margin: 0; }
+    #layerBody > details { border-top: 1px solid var(--edge); padding: 0 13px; }
+    #layerBody > details[open] { padding-bottom: 10px; }
+    #layerBody summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--heading);
+                         padding: 9px 13px; margin: 0 -13px; }
+    #layerBody summary:hover { background: var(--hover); }
+    #layerBody label { min-height: 25px; }
+    #layerBody select { min-width: 0; max-width: 100%; flex: 1; padding: 4px; }
+    #layerBody input { margin: 0; }
     input[type=range] { min-width: 0; flex: 1; width: 65px; }
-    section output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+    #layerBody output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
     .slider { color: var(--muted); font-size: 12px; }
     .result-group { padding: 3px 0 6px; }
     .result-group h3 { font-size: 12px; color: var(--muted); margin: 0 0 3px; }
@@ -171,9 +174,9 @@
     <aside id="layers" aria-label="Map layers">
         <button id="layersToggle" aria-controls="layerBody" aria-expanded="true">Layers</button>
         <div id="layerBody">
-            <section>
-                <h2><label for="basemap">Basemap</label></h2>
-                <select id="basemap" disabled>
+            <details open>
+                <summary id="basemapHeading">Basemap</summary>
+                <select id="basemap" aria-labelledby="basemapHeading" disabled>
                     <option value="streets">Streets</option>
                     <option value="satellite">Satellite</option>
                     <option value="topographic">Topographic</option>
@@ -181,9 +184,9 @@
                     <option value="forest">Forest Service Topographic</option>
                     <option value="none">None (offline)</option>
                 </select>
-            </section>
-            <section>
-                <h2>Surface</h2>
+            </details>
+            <details open>
+                <summary>Surface</summary>
                 <label><input id="boundary" type="checkbox" checked disabled>DEM boundary</label>
                 <label><input id="showDem" type="checkbox" checked disabled>DEM elevation</label>
                 <label class="slider">Opacity
@@ -195,21 +198,21 @@
                     <input id="scale" type="range" min="0.5" max="3" step="0.1" value="1">
                     <output id="factor" for="scale">1.0×</output>
                 </label>
-            </section>
-            <section id="fireLayers">
-                <h2>Fire activity</h2>
+            </details>
+            <details open id="fireLayers">
+                <summary>Fire activity</summary>
                 <label title="Current NIFC incidents and available fire perimeters"><input id="fire-active" type="checkbox">Active incidents<small id="fire-active-status" role="status"></small></label>
                 <small id="fire-perimeters-status" role="status"></small>
                 <label title="NIFC fires discovered or declared out in the last 7 days"><input id="fire-recent" type="checkbox">Recent incidents<small id="fire-recent-status" role="status"></small></label>
                 <label title="Last 48 hours."><input id="fire-modis" type="checkbox">MODIS hotspots<small id="fire-modis-status" role="status"></small></label>
                 <label title="Last 48 hours."><input id="fire-viirs" type="checkbox">VIIRS hotspots<small id="fire-viirs-status" role="status"></small></label>
-            </section>
-            <section id="setupTools" hidden>
-                <h2>Observations</h2>
+            </details>
+            <details open id="setupTools" hidden>
+                <summary>Observations</summary>
                 <label><input id="stations" type="checkbox">Weather stations</label>
-            </section>
-            <section id="simulationResults" hidden>
-                <h2>Simulation results</h2>
+            </details>
+            <details open id="simulationResults" hidden>
+                <summary>Simulation results</summary>
                 <div class="result-group" id="windResults" role="group" aria-labelledby="windHeading">
                     <h3 id="windHeading">WindNinja output</h3>
                     <div class="display-row">
@@ -319,7 +322,7 @@
                 <div id="modelStatus" role="status"></div>
                 <label><input id="showLegend" type="checkbox" checked disabled>Wind legend</label>
                 <button id="clearWind" disabled>Clear results</button>
-            </section>
+            </details>
         </div>
     </aside>
     <div id="drawHint" hidden>Drag across the map to select the download area</div>

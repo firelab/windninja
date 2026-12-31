@@ -61,6 +61,8 @@ test('active incidents own perimeters, take precedence over recent duplicates, a
     toggle('recent', true);
     toggle('active', true);
     await timer.tick();
+    assert.equal(ui['fire-active-status'].textContent, '');
+    assert.equal(ui['fire-recent-status'].textContent, '');
     assert.equal(sources.fire.length, 1);
     assert.equal(sources.fire[0].properties.name, 'Ridge');
     assert.equal(sources.fire[0].properties.layer, 'active');
