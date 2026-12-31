@@ -210,9 +210,14 @@ private slots:
     QVERIFY(first["label"].toString().endsWith("(2025-11-02 07:00 UTC)"));
     QVERIFY(second["label"].toString().endsWith("(2025-11-02 08:00 UTC)"));
 
+    QSignalSpy zoneChanges(&map, &MapBridge::timeZoneChanged);
+    QCOMPARE(map.property("timeZoneId").toString(), QString("America/Denver"));
     map.setTimeZone("");
+    QVERIFY(zoneChanges.isEmpty());
     QVERIFY(labels.isEmpty());
     map.setTimeZone("UTC");
+    QCOMPARE(zoneChanges.size(), 1);
+    QCOMPARE(map.property("timeZoneId").toString(), QString("UTC"));
     QCOMPARE(labels.size(), 1);
     const auto updated = labels.first().first().toStringList();
     QCOMPARE(updated.size(), 2);
@@ -245,13 +250,19 @@ private slots:
     html += R"JS(<script>
       function setupMapInputs() {}
       const picker = createRunPicker(run => {
-        document.title = run.modelUrl;
+        element('counts').textContent = '12,345 cells';
+        const height = element('map').clientHeight;
+        statusText('Reading ' + 'long_station_run_'.repeat(8));
+        element('stationStatus').textContent = '15 stations';
+        const stable = height === element('map').clientHeight;
+        statusText('');
+        document.title = stable && height === element('map').clientHeight ? run.modelUrl : 'Map resized';
         picker.finish();
       });
       connectMap(picker, () => document.title = 'empty',
                  {setPaintProperty() {}, fire() {}}, () => {});
     </script></body></html>)JS";
-    view.resize(900, 600);
+    view.resize(430, 600);
     view.show();
     view.setHtml(html, QUrl("qrc:///map/index.html"));
     QTRY_COMPARE(ready.size(), 1);

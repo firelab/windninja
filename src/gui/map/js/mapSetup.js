@@ -315,6 +315,7 @@ function setupStationLayer(map, empty, bridge) {
     map.on('moveend', () => { if (toggle.checked) schedule(); });
     document.addEventListener('visibilitychange', schedule);
     bridge.stationSetupChanged.connect(syncStations);
+    bridge.timeZoneChanged?.connect(() => popup.remove());
     syncStations();
 
     map.on('click', stationLayers, event => {
@@ -323,7 +324,7 @@ function setupStationLayer(map, empty, bridge) {
             if (!config.rectangle) bridge.chooseStations(config.revision, [p.id], false);
             return;
         }
-        showStationHistory(map, popup, geometry.coordinates.slice(0, 2), p, p.selected ? config.period : null);
+        showStationHistory(map, popup, geometry.coordinates.slice(0, 2), p, p.selected ? config.period : null, bridge.timeZoneId);
     });
     return ([west, south, east, north]) => {
         const ids = candidates.filter(({coordinates: [x, y]}) =>

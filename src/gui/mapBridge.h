@@ -43,6 +43,7 @@ class MapBridge : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QVariantMap preferences READ preferences CONSTANT)
+    Q_PROPERTY(QString timeZoneId READ timeZoneId NOTIFY timeZoneChanged)
     Q_PROPERTY(bool darkMode READ darkMode NOTIFY darkModeChanged)
     Q_PROPERTY(QVariantMap stationSetup READ stationSetup NOTIFY stationSetupChanged)
     Q_PROPERTY(QVariantMap setup READ setup NOTIFY setupChanged)
@@ -66,6 +67,10 @@ public:
     Q_INVOKABLE void requestDem();
     QVariantMap setup() const { return mapSetup; }
 
+    QString timeZoneId() const
+    {
+        return QString::fromUtf8(timeZone.id());
+    }
     void setTimeZone(const QString &id);
     void loadPreviousRuns(const QStringList &files);
     void setRuns(const QStringList &files, const QString &units = {}, const QStringList &initialization = {});
@@ -89,6 +94,7 @@ public:
 signals:
     void preferencesFinished();
     void darkModeChanged();
+    void timeZoneChanged();
     void runLabelsChanged(const QStringList &labels);
     void runsAvailable(const QVariantList &runs);
     void demReady(const QVariantMap &image);

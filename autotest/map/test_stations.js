@@ -148,7 +148,7 @@ test('selected stations wait for a plot choice and request the configured UTC in
     });
     const start = Date.parse('2025-03-09T08:59:00Z');
     const end = start + 60000;
-    const open = period => page.showStationHistory({}, popup, [], {id: 'A'}, period);
+    const open = period => page.showStationHistory({}, popup, [], {id: 'A'}, period, 'America/Denver');
     const observations = {
         date_time: [start - 1, start, end, end + 1].map(t => new Date(t).toISOString()),
         wind_speed_set_1: [1, 2, 3, 4]
@@ -162,6 +162,9 @@ test('selected stations wait for a plot choice and request the configured UTC in
     const chart = popup.panel.children[3].children[0];
     const dots = chart.children.filter(child => child.cx !== undefined);
     assert.deepEqual(dots.map(dot => dot.cx), [32, 184]);
+    assert.match(popup.panel.children[2].textContent, /01:59 MST – 2025-03-09 03:00 MDT/);
+    assert.match(dots[0].children[0].textContent, /01:59 MST \(2025-03-09 08:59 UTC\)/);
+    assert.ok(chart.children.some(item => item.textContent === '03:00'));
     open({});
     const buttons = popup.panel.children.at(-1).children;
     assert.equal(buttons[1].disabled, true);
@@ -177,7 +180,7 @@ test('station input arrows follow playback independently of live observations', 
     let click, data, panel;
     const document = {
         getElementById(id) { return controls[id] ??= {value: '100', checked: false, nextElementSibling: {}}; },
-        createElement() { return {children: [], append(child) { this.children.push(child.textContent); }}; }
+        createElement() { return {children: [], append(...children) { this.children.push(...children); }}; }
     };
     class Popup {
         remove() { panel = null; }
@@ -186,22 +189,35 @@ test('station input arrows follow playback independently of live observations', 
         addTo() {}
     }
     const map = {
-        addSource() {}, addLayer() {}, getLayer() {}, getZoom: () => 10,
+        addSource() {}, getLayer() {}, getZoom: () => 10,
+        addLayer(layer) { paint[layer.id] = layer.paint['line-color']; },
         setPaintProperty(id, key, value) { paint[id + key] = value; },
         getSource() { return {setData(d) { data = d.features; }}; },
         on(type, layer, callback) { if (type === 'click') click = callback; }
     };
-    const page = viewer(['windPreview'], {document, maplibregl: {MercatorCoordinate, Popup}});
-    const load = page.setupStationInputs(map);
+    const page = viewer(['stationHistory', 'windLegend', 'windPreview'], {document, maplibregl: {MercatorCoordinate, Popup}});
+    let changeZone;
+    const bridge = {timeZoneId: 'America/Denver', timeZoneChanged: {connect(fn) { changeZone = fn; }}};
+    const setInputs = page.setupStationInputs(map, bridge);
+    const rows = [{high: 10, color: '#123456'}, {high: 15, color: '#abcdef'}];
+    const load = inputs => setInputs(inputs, {rows});
+    assert.equal(paint['station-input-halo'], '#ffda24');
+    assert.deepEqual(Array.from(paint['station-input-arrows']), ['get', 'color']);
     const station = {id: 'Ridge', lon: -111, lat: 45, speed: 10, direction: 270,
         heightMeters: 6.1, temperatureC: -4, cloudPercent: 20};
     const inputs = {stations: [station], unit: 'mph', time: '2025-05-20T20:00:00Z'};
     load(inputs);
-    assert.equal(data.length, 0);
     assert.equal(controls.stationInputResults.hidden, false);
-    controls.stationInputs.checked = true;
+    assert.equal(controls.stationInputs.checked, true);
+    assert.equal(data.length, 1);
+    controls.stationInputs.checked = false;
     controls.stationInputs.onchange();
+    load(inputs);
+    assert.equal(data.length, 0);
+    setInputs(inputs, {rows}, true);
+    assert.equal(controls.stationInputs.checked, true);
     const tip = () => data[0].geometry.coordinates[1];
+    assert.equal(data[0].properties.color, rows[0].color);
     const east = tip()[0] - station.lon;
     assert.ok(east > 0 && Math.abs(tip()[1] - station.lat) < 1e-8);
     controls.stationInputLength.value = '200';
@@ -211,9 +227,14 @@ test('station input arrows follow playback independently of live observations', 
     controls.stationInputOpacity.oninput();
     assert.equal(paint['station-input-arrowsline-opacity'], 0.5);
     click({features: data});
-    assert.deepEqual(panel, ['Ridge', '2025-05-20 20:00:00 UTC', '10.0 mph · 270.0° from',
+    assert.deepEqual(panel.map(node => node.textContent), ['Ridge', '2025-05-20 14:00 MDT', '(2025-05-20 20:00 UTC)', '10.0 mph · 270.0° from',
         'Measurement height 6.1 m AGL', 'Air temperature -4.0 °C', 'Cloud cover 20.0%']);
-    load({...inputs, stations: [{...station, direction: 0}]});
+    bridge.timeZoneId = 'UTC';
+    changeZone();
+    assert.equal(panel[1].textContent, '2025-05-20 20:00 UTC');
+    assert.equal(panel[2].textContent, '');
+    load({...inputs, stations: [{...station, speed: 18, direction: 0}]});
+    assert.equal(data[0].properties.color, rows[1].color);
     assert.equal(panel, null);
     assert.ok(tip()[1] < station.lat);
     load({...inputs, stations: [{...station, speed: 0}]});
@@ -223,4 +244,13 @@ test('station input arrows follow playback independently of live observations', 
     assert.equal(data.length, 0);
     assert.equal(controls.stationInputResults.hidden, true);
     assert.equal(controls.stations, undefined);
+});
+
+test('station timestamps distinguish repeated hours and fall back to UTC for unknown zones', () => {
+    const {stationClock} = viewer(['stationHistory']);
+    const clock = stationClock('America/Denver');
+    const first = Date.parse('2025-11-02T07:00Z');
+    assert.equal(clock.stamp(first), '2025-11-02 01:00 MDT (2025-11-02 07:00 UTC)');
+    assert.equal(clock.stamp(first + 3600000), '2025-11-02 01:00 MST (2025-11-02 08:00 UTC)');
+    assert.equal(stationClock('Invalid/Zone').stamp(first), '2025-11-02 07:00 UTC');
 });

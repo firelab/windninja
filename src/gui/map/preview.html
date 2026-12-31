@@ -19,10 +19,11 @@
     }
     body { margin: 0; font: 14px system-ui, sans-serif; color: var(--ink); display: flex;
            flex-direction: column; height: 100vh; }
-    footer { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px;
+    footer { display: flex; align-items: center; column-gap: 12px;
              padding: 0 12px; background: var(--footer); font-size: 13px; max-height: 20vh; overflow: auto; }
     footer span:empty { display: none; }
-    footer span { padding: 5px 0; }
+    footer span { padding: 5px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #message.error { white-space: normal; overflow-wrap: anywhere; color: var(--error); }
     label { display: flex; align-items: center; gap: 6px; }
     button, select { font: inherit; padding: 5px 10px; }
     main { flex: 1; min-height: 0; position: relative; }
@@ -107,8 +108,8 @@
     #legend img:not([hidden]) { display: block; width: 100%; }
     #originalScale summary { padding: 5px 9px; border-top: 1px solid var(--edge);
                              color: var(--accent); cursor: pointer; font-size: 12px; }
-    #message { flex: 1; overflow-wrap: anywhere; }
-    #message.error { color: var(--error); }
+    #message { flex: 1 1 auto; }
+    .station-local-time { font-size: 14px; font-weight: 600; }
     .station-history { width: min(410px, 80vw); max-height: 55vh; overflow: auto;
                        font: 12px/1.45 system-ui, sans-serif; color: var(--muted); }
     .station-history strong { display: block; padding-right: 18px; color: var(--ink); font-size: 14px; }
@@ -266,20 +267,20 @@
                 <div class="result-group" id="stationInputResults" role="group" aria-labelledby="stationInputHeading" hidden>
                     <h3 id="stationInputHeading">Point initialization</h3>
                     <div class="display-row">
-                        <label><input id="stationInputs" type="checkbox">Weather station inputs</label>
-                        <button aria-controls="stationInputsOptions" aria-expanded="false" aria-label="Weather station inputs settings"></button>
+                        <label><input id="stationInputs" type="checkbox">Weather station wind</label>
+                        <button aria-controls="stationInputsOptions" aria-expanded="false" aria-label="Weather station wind settings"></button>
                     </div>
-                    <fieldset class="display-options" id="stationInputsOptions" aria-label="Weather station inputs settings" disabled hidden>
+                    <fieldset class="display-options" id="stationInputsOptions" aria-label="Weather station wind settings" disabled hidden>
                         <label class="slider">Opacity
-                            <input id="stationInputOpacity" type="range" min="0" max="100" step="1" value="100" aria-label="Weather station inputs opacity">
+                            <input id="stationInputOpacity" type="range" min="0" max="100" step="1" value="100" aria-label="Weather station wind opacity">
                             <output for="stationInputOpacity">100%</output>
                         </label>
                         <label class="slider">Thickness
-                            <input id="stationInputThickness" type="range" min="50" max="300" step="10" value="100" aria-label="Weather station inputs thickness">
+                            <input id="stationInputThickness" type="range" min="50" max="300" step="10" value="100" aria-label="Weather station wind thickness">
                             <output for="stationInputThickness">100%</output>
                         </label>
                         <label class="slider">Length
-                            <input id="stationInputLength" type="range" min="50" max="300" step="10" value="100" aria-label="Weather station inputs length">
+                            <input id="stationInputLength" type="range" min="50" max="300" step="10" value="100" aria-label="Weather station wind length">
                             <output for="stationInputLength">100%</output>
                         </label>
                     </fieldset>

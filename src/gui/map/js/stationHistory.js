@@ -11,6 +11,28 @@ const stationCharts = [
 
 const stationDay = 24 * 60 * 60 * 1000;
 
+function stationClock(zone = 'UTC') {
+    const utc = time => new Date(time).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    let formatter;
+    try {
+        formatter = new Intl.DateTimeFormat('en-US', {timeZone: zone, hourCycle: 'h23',
+            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+            timeZoneName: 'short'});
+    } catch {
+        // Qt and Chromium can ship different time zone databases.
+        zone = 'UTC';
+    }
+    if (!formatter || formatter.resolvedOptions().timeZone === 'UTC')
+        return {zone: 'UTC', local: utc, stamp: utc};
+    const local = time => {
+        const parts = {};
+        for (const part of formatter.formatToParts(time)) parts[part.type] = part.value;
+        return parts.year + '-' + parts.month + '-' + parts.day + ' ' +
+            parts.hour + ':' + parts.minute + ' ' + parts.timeZoneName;
+    };
+    return {zone, local, utc, stamp: time => local(time) + ' (' + utc(time) + ')'};
+}
+
 function stationPoints(observations, chart, end, start = end - stationDay) {
     // Synoptic aligns each sensor array with date_time. Prefer the primary
     // sensor and use another set only if the first has no usable readings.
@@ -31,7 +53,7 @@ function stationPoints(observations, chart, end, start = end - stationDay) {
     return [];
 }
 
-function stationScatter(chart, points, start, end, simulation) {
+function stationScatter(chart, points, start, end, simulation, clock) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 196 100');
     svg.setAttribute('role', 'img');
@@ -56,7 +78,7 @@ function stationScatter(chart, points, start, end, simulation) {
         draw('text', {x: 27, y: y + 4, 'text-anchor': 'end'}, label);
     }
     const tick = time => {
-        const iso = new Date(time).toISOString();
+        const iso = clock.local(time);
         return end - start >= 2 * stationDay ? iso.slice(5, 10) : iso.slice(11, 16);
     };
     const labels = simulation ? [start, (start + end) / 2, end].map(tick) : ['−24h', '−12h', 'Now'];
@@ -69,13 +91,12 @@ function stationScatter(chart, points, start, end, simulation) {
         const cx = 184 - 152 * (end - time) / (end - start);
         const cy = 78 - 54 * (value - low) / (high - low);
         const dot = draw('circle', {cx, cy, r: points.length > 100 ? 1.6 : 2.4, fill: chart.color});
-        const utc = new Date(time).toISOString().slice(0, 16).replace('T', ' ');
-        draw('title', {}, utc + ' UTC · ' + value + ' ' + chart.unit, dot);
+        draw('title', {}, clock.stamp(time) + ' · ' + value + ' ' + chart.unit, dot);
     }
     return svg;
 }
 
-function showStationHistory(map, popup, coordinates, station, period) {
+function showStationHistory(map, popup, coordinates, station, period, zone) {
     const panel = document.createElement('div');
     panel.className = 'station-history';
     const title = document.createElement('strong');
@@ -92,7 +113,7 @@ function showStationHistory(map, popup, coordinates, station, period) {
     popup.setLngLat(coordinates).setDOMContent(panel).addTo(map);
     const plot = range => {
         choices.remove();
-        return loadStationHistory(popup, coordinates, station.id, message, grid, range);
+        return loadStationHistory(popup, coordinates, station.id, message, grid, range, stationClock(zone));
     };
     const choices = document.createElement('div');
     if (!period) return plot();
@@ -110,9 +131,9 @@ function showStationHistory(map, popup, coordinates, station, period) {
     popup.setLngLat(coordinates);
 }
 
-async function loadStationHistory(popup, coordinates, id, message, grid, period) {
-    const utc = time => new Date(time).toISOString().slice(0, 16).replace('T', ' ');
-    const label = period ? utc(period.start) + ' – ' + utc(period.end) + ' UTC' : 'Last 24 hours';
+async function loadStationHistory(popup, coordinates, id, message, grid, period, clock) {
+    const label = period ? clock.local(period.start) + ' – ' + clock.local(period.end)
+        : 'Last 24 hours · ' + clock.zone;
     message.textContent = label + ' · Loading observations…';
     const controller = new AbortController();
     popup.once('close', () => controller.abort());
@@ -131,8 +152,8 @@ async function loadStationHistory(popup, coordinates, id, message, grid, period)
             message.textContent = label + ' · No readings.';
             return;
         }
-        message.textContent = label + ' · Hover over a point for its UTC time and value';
-        stationCharts.forEach((chart, i) => grid.appendChild(stationScatter(chart, series[i], start, end, period)));
+        message.textContent = label + ' · Hover for time and value';
+        stationCharts.forEach((chart, i) => grid.appendChild(stationScatter(chart, series[i], start, end, period, clock)));
         // Recalculate the popup anchor once the charts have a height.
         popup.setLngLat(coordinates);
     } catch (error) {
