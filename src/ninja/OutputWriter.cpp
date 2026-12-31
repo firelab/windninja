@@ -30,6 +30,7 @@
 
 #include "OutputWriter.h"
 #include "cpl_json.h"
+#include "wxStation.h"
 
 const char * OutputWriter::NAME      = "name";
 const char * OutputWriter::SPEED     = "speed";
@@ -333,7 +334,7 @@ bool OutputWriter::write(std::string outputFilename, std::string driver)
     }
     else if ( 0 == driver.compare( "FlatGeoBufZip" ) )
     {
-        _writeFlatGeoBufZip(outputFilename);
+        writeFlatGeoBufZip(outputFilename);
     }
     else
     {
@@ -1239,7 +1240,7 @@ bool OutputWriter::_writePDF (std::string outputfn)
     return true;
 }  /* -----  end of method OutputWriter::_writePDF  ----- */
 
-bool OutputWriter::_writeFlatGeoBufZip(std::string filename)
+bool OutputWriter::writeFlatGeoBufZip(std::string filename, std::vector<wxStation> *stations)
 {
     const bool hasDateTime = !ninjaTime.is_not_a_date_time();
 
@@ -1299,6 +1300,45 @@ bool OutputWriter::_writeFlatGeoBufZip(std::string filename)
     root.Add("classes", classes);
     if (!legend.Save("/vsizip/{" + filename + "}/" + baseName + "_legend.json"))
         CPLError(CE_Warning, CPLE_AppDefined, "Failed to add wind speed classes to ZIP archive.");
+
+    if(stations && !stations->empty())
+    {
+        CPLJSONDocument inputs;
+        auto metadata = inputs.GetRoot();
+        metadata.Add("units", velocityUnits::getString(units));
+        if(hasDateTime)
+            metadata.Add("validTimeUtc", boost::posix_time::to_iso_extended_string(ninjaTime.utc_time()) + "Z");
+        CPLJSONArray rows;
+        for(auto &station : *stations)
+        {
+            double lon = station.get_projXord();
+            double lat = station.get_projYord();
+            if(!OCTTransform(hTransform, 1, &lon, &lat, nullptr))
+            {
+                CPLError(CE_Warning, CPLE_AppDefined, "Cannot map station %s", station.get_stationName().c_str());
+                continue;
+            }
+            // The original station has geographic direction and base units. Only
+            // the solver's scratch copy is rotated and adjusted during matching.
+            double speed = station.get_speed();
+            velocityUnits::fromBaseUnits(speed, units);
+            double temperature = station.get_temperature();
+            temperatureUnits::fromBaseUnits(temperature, temperatureUnits::C);
+            CPLJSONObject row;
+            row.Add("id", station.get_stationName());
+            row.Add("lon", lon);
+            row.Add("lat", lat);
+            row.Add("speed", speed);
+            row.Add("direction", station.get_direction());
+            row.Add("heightMeters", station.get_height());
+            row.Add("temperatureC", temperature);
+            row.Add("cloudPercent", 100.0 * station.get_cloudCover());
+            rows.Add(row);
+        }
+        metadata.Add("stations", rows);
+        if(!inputs.Save("/vsizip/{" + filename + "}/" + baseName + "_stations.json"))
+            CPLError(CE_Warning, CPLE_AppDefined, "Failed to add station inputs to ZIP archive.");
+    }
 
     if(hasDateTime == true && pszDateTimeLegendFile != nullptr && CPLCopyFile(vsiDateTimeLegendPath.c_str(), pszDateTimeLegendFile) != 0)
     {

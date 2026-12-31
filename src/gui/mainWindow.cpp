@@ -603,7 +603,7 @@ void MainWindow::solveButtonClicked()
     {
         initializationMethod = "point";
 
-        numNinjas = ui->weatherStationDataTimestepsSpinBox->value();
+        numNinjas = pointInitializationInput->simulationTimes().size();
         ninjaErr = pointInitializationInput->makeArmy(ninjaArmy, papszOptions);
     }
     else if(state.isWeatherModelInitializationValid)

@@ -86,7 +86,11 @@ void MapBridge::setTimeZone(const QString &id)
 {
     if (id.isEmpty()) return; // The combo box is being repopulated.
     const QTimeZone zone(id.toUtf8());
-    timeZone = zone.isValid() ? zone : QTimeZone::utc();
+    const auto next = zone.isValid() ? zone : QTimeZone::utc();
+    if(next == timeZone)
+        return;
+    timeZone = next;
+    emit timeZoneChanged();
     if (!runs.isEmpty())
         emit runLabelsChanged(updateRunLabels());
 }

@@ -31,6 +31,7 @@
 #ifndef OUTPUTWRITER_H
 #define OUTPUTWRITER_H
 
+#include <vector>
 #include "ascii_grid.h"
 #include "EasyBMP.h"
 #include "EasyBMP_Font.h"
@@ -61,6 +62,7 @@
 #include "boost/date_time/posix_time/posix_time.hpp"
 #endif
 
+class wxStation;
 
 /*
  * =====================================================================================
@@ -106,6 +108,7 @@ class OutputWriter
 
         /* ====================  OPERATORS     ======================================= */
         bool write(std::string outputFilename, std::string driver);
+        bool writeFlatGeoBufZip(std::string filename, std::vector<wxStation> *stations = nullptr);
 
         static const double BOTTOM_MARGIN;
         static const double TOP_MARGIN;
@@ -122,7 +125,6 @@ class OutputWriter
         void _destroyDefaultStyles();
 
         bool _writePDF(std::string outputfn);
-        bool _writeFlatGeoBufZip(std::string filename);
         std::string _getStyleFromSpeed( const double & spd );
         void _openSrcDataSet();
         void _closeDataSets();

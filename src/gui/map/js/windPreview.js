@@ -29,7 +29,7 @@ function statusText(text, error = false) {
     element('message').classList.toggle('error', error);
 }
 
-async function readWindFile(file, showProgress = true) {
+async function readWindFile(file, {model = false, progress} = {}) {
     const zip = await JSZip.loadAsync(file);
     const entries = zip.file(/\.fgb$/i);
     if (entries.length !== 1) throw new Error('Select a WindNinja archive containing one .fgb file.');
@@ -38,12 +38,126 @@ async function readWindFile(file, showProgress = true) {
     for await (const feature of flatgeobuf.deserialize(data)) {
         field.add(feature);
         if (field.count % 8192 === 0) {
-            if (showProgress) statusText('Reading ' + field.count.toLocaleString() + ' cells…');
+            progress?.(field.count);
             await new Promise(resolve => setTimeout(resolve, 0));
         }
     }
     if (!field.count) throw new Error('This archive contains no wind vectors.');
-    return {field, legend: showProgress ? await readLegend(zip, field) : null};
+    return {field, legend: model ? null : await readLegend(zip, field),
+        inputs: model ? null : await readStationInputs(zip)};
+}
+
+async function readStationInputs(zip) {
+    const entries = zip.file(/_stations\.json$/i);
+    if (entries.length !== 1) return null;
+    try {
+        const data = JSON.parse(await entries[0].async('string'));
+        const unit = speedUnit(data.units);
+        if (!unit || !Array.isArray(data.stations)) return null;
+        const stations = data.stations.filter(s => typeof s?.id === 'string' &&
+            [s.lon, s.lat, s.speed, s.direction, s.heightMeters, s.temperatureC, s.cloudPercent].every(Number.isFinite) &&
+            Math.abs(s.lon) <= 180 && Math.abs(s.lat) <= 85.051129 && s.speed >= 0 &&
+            s.direction >= 0 && s.direction <= 360);
+        const time = typeof data.validTimeUtc === 'string' ? data.validTimeUtc : '';
+        return stations.length ? {stations, unit, time} : null;
+    } catch {
+        // A damaged optional station entry must not prevent loading the wind field.
+        return null;
+    }
+}
+
+function stationInputFeature(station, zoom, scale) {
+    const {lon, lat, direction, speed} = station;
+    const origin = maplibregl.MercatorCoordinate.fromLngLat([lon, lat]);
+    const pixel = scale / (512 * 2 ** zoom);
+    // Geographic wind direction is the bearing FROM which the wind blows.
+    const angle = direction * Math.PI / 180;
+    const x = -Math.sin(angle), y = Math.cos(angle);
+    function point(along, across) {
+        const p = new maplibregl.MercatorCoordinate(origin.x + pixel * (along * x - across * y),
+            origin.y + pixel * (along * y + across * x));
+        return p.toLngLat().toArray();
+    }
+    const length = 24 + Math.min(36, 5 * Math.sqrt(speed));
+    const tip = point(length, 0);
+    const coordinates = speed === 0
+        ? [point(-6, -6), point(6, -6), point(6, 6), point(-6, 6), point(-6, -6)]
+        : [[lon, lat], tip, point(length - 9, 6), tip, point(length - 9, -6)];
+    return {type: 'Feature', properties: station, geometry: {type: 'LineString', coordinates}};
+}
+
+function setupStationInputs(map, bridge) {
+    const toggle = element('stationInputs');
+    const popup = new maplibregl.Popup({offset: 8});
+    const localTime = document.createElement('div');
+    localTime.className = 'station-local-time';
+    const utcTime = document.createElement('small');
+    function updateTime() {
+        const time = Date.parse(current?.time);
+        const clock = stationClock(bridge?.timeZoneId);
+        localTime.textContent = Number.isFinite(time) ? clock.local(time) : 'Time unavailable';
+        utcTime.textContent = Number.isFinite(time) && clock.utc ? '(' + clock.utc(time) + ')' : '';
+    }
+    bridge?.timeZoneChanged.connect(updateTime);
+    const layers = [
+        {id: 'station-input-halo', color: '#ffda24', extraWidth: 5},
+        {id: 'station-input-edge', color: '#423917', extraWidth: 1.5},
+        {id: 'station-input-arrows', color: ['get', 'color'], extraWidth: 0}
+    ];
+    let current;
+    const empty = {type: 'FeatureCollection', features: []};
+    map.addSource('station-inputs', {type: 'geojson', tolerance: 0, data: empty});
+    for (const {id, color} of layers) {
+        map.addLayer({id, type: 'line', source: 'station-inputs',
+            layout: {'line-cap': 'round', 'line-join': 'round'},
+            paint: {'line-color': color}});
+    }
+    function draw() {
+        const active = current && toggle.checked;
+        element('stationInputsOptions').disabled = !active;
+        const scale = Number(element('stationInputLength').value) / 100;
+        const features = active ? current.stations.map(s => stationInputFeature(s, map.getZoom(), scale)) : [];
+        if (active) applyWindScale(features, current.rows);
+        return map.getSource('station-inputs').setData({type: 'FeatureCollection', features}, true);
+    }
+    bindPercent('stationInputOpacity', value => {
+        for (const {id} of layers) map.setPaintProperty(id, 'line-opacity', value);
+    });
+    bindPercent('stationInputThickness', value => {
+        for (const {id, extraWidth} of layers) map.setPaintProperty(id, 'line-width', 4 * value + extraWidth);
+    });
+    bindPercent('stationInputLength', draw);
+    map.on('zoomend', () => { if (current && toggle.checked) draw(); });
+    toggle.onchange = () => { popup.remove(); draw(); };
+    map.on('click', layers[0].id, event => {
+        if (!current || !toggle.checked) return;
+        if (map.getLayer('stations') &&
+            map.queryRenderedFeatures(event.point, {layers: ['stations', 'station-labels']}).length) return;
+        const p = event.features[0].properties;
+        const panel = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = p.id;
+        panel.append(title);
+        updateTime();
+        panel.append(localTime, utcTime);
+        const direction = p.speed === 0 ? 'Calm' : p.direction.toFixed(1) + '° from';
+        for (const line of [p.speed.toFixed(1) + ' ' + current.unit + ' · ' + direction,
+            'Measurement height ' + p.heightMeters.toFixed(1) + ' m AGL',
+            'Air temperature ' + p.temperatureC.toFixed(1) + ' °C',
+            'Cloud cover ' + p.cloudPercent.toFixed(1) + '%']) {
+            const row = document.createElement('div');
+            row.textContent = line;
+            panel.append(row);
+        }
+        popup.setLngLat(event.lngLat).setDOMContent(panel).addTo(map);
+    });
+    return (inputs, legend, newBatch = false) => {
+        popup.remove();
+        if (newBatch) toggle.checked = true;
+        current = inputs && legend?.rows.length ? {...inputs, rows: legend.rows} : null;
+        element('stationInputResults').hidden = !current;
+        return draw();
+    };
 }
 
 function reportBasemapError(source, error) {
@@ -195,16 +309,26 @@ function createRunPicker(load) {
         list.replaceChildren();
         runs.forEach((run, i) => {
             const option = document.createElement('button');
-            option.textContent = run.label;
             option.onclick = () => select(i);
             list.appendChild(option);
         });
+        relabel(runs.map(run => run.label));
         if (runs.length) select(0, {preserveView: false});
     }
 
     function relabel(labels) {
         if (labels.length !== runs.length) return;
-        labels.forEach((label, i) => { list.children[i].textContent = label; });
+        const counts = new Map();
+        for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
+        const names = labels.map((label, i) => counts.get(label) > 1
+            ? label + '\n' + runs[i].name.replace(/\.fgbz$/i, '') : label);
+        counts.clear();
+        for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
+        names.forEach((name, i) => {
+            // The same filename can occur in multiple output directories.
+            list.children[i].textContent = counts.get(name) > 1
+                ? labels[i] + '\n' + decodeURI(runs[i].url) : name;
+        });
         update(button.disabled);
     }
 
@@ -234,6 +358,7 @@ function restoreMapPreferences(bridge) {
     // Track explicit choices separately from controls temporarily forced by a run or station selection.
     for (const id of ['basemap', 'boundary', 'showDem', 'demOpacity', 'terrain', 'scale',
         'fire-active', 'fire-recent', 'fire-modis', 'fire-viirs', 'stations', 'vectors',
+        'stationInputOpacity', 'stationInputThickness', 'stationInputLength',
         'windOpacity', 'windThickness', 'windLength', 'spacing', 'particles', 'particleDensity',
         'particleSpeed', 'showLegend', 'model', 'modelOpacity', 'modelThickness', 'modelLength',
         'windRaster', 'windRasterOpacity', 'modelRaster', 'modelRasterOpacity']) {
@@ -457,7 +582,7 @@ function setupModelWinds(map, popup) {
         if (current.loaded || current.loading) return;
         const run = current;
         run.loading = true;
-        return readRunArchive(run.url).then(data => readWindFile(data, false)).then(async ({field}) => {
+        return readRunArchive(run.url).then(data => readWindFile(data, {model: true})).then(async ({field}) => {
             if (run !== current) return;
             const aboveScale = applyWindScale(field.features, run.rows);
             run.note = aboveScale ? 'Speeds above the legend maximum use the highest color.' : '';
@@ -524,7 +649,7 @@ function startMap() {
     new ResizeObserver(() => map.resize()).observe(element('map'));
     const popup = new maplibregl.Popup();
     const tracer = new WindTracer(element('flow'), map);
-    let field, filename, units, setModel;
+    let field, filename, units, setModel, setStationInputs;
     let updateRaster;
     const raster = element('windRaster');
     const results = element('simulationResults');
@@ -584,6 +709,7 @@ function startMap() {
         raster.disabled = true;
         updateRaster(null);
         setModel(null);
+        setStationInputs(null);
         currentLegend = null;
         displayLegend(null);
         legend.hidden = true;
@@ -594,10 +720,13 @@ function startMap() {
     async function load(file, preserveView) {
         if (!file) return;
         const revision = ++loadRevision;
-        statusText('Reading ' + file.name + '…');
+        const progress = preserveView ? undefined : count => {
+            if (revision === loadRevision) statusText('Reading ' + count.toLocaleString() + ' cells…');
+        };
+        if (!preserveView) statusText('Loading wind data…');
         try {
             const archive = await readRunArchive(file.url);
-            const next = await readWindFile(archive);
+            const next = await readWindFile(archive, {progress});
             if (revision !== loadRevision) return;
             popup.remove();
             // MapLibre's second argument requests completion of the worker update.
@@ -614,18 +743,19 @@ function startMap() {
             raster.disabled = false;
             updateRaster(field);
             const modelReady = setModel(file, next.legend);
+            const inputsReady = setStationInputs(next.inputs, next.legend, !preserveView);
             currentLegend = next.legend;
             showLegend.disabled = !displayLegend(currentLegend, units);
             showLegend.onchange();
             map.fire('windbounds', {bounds: field.bounds, preserveView});
-            await Promise.all([windReady, modelReady]);
+            await Promise.all([windReady, modelReady, inputsReady]);
             if (revision !== loadRevision) return;
             await new Promise(resolve => {
                 map.once('render', resolve);
                 map.triggerRepaint();
             });
             if (revision !== loadRevision) return;
-            statusText(filename + ' · Click a symbol to inspect exported values');
+            statusText('');
         } catch (error) {
             if (revision !== loadRevision) return;
             picker.reset();
@@ -684,6 +814,7 @@ function startMap() {
             });
         }
         map.on('click', 'wind-halo', event => {
+            if (map.queryRenderedFeatures(event.point, {layers: ['station-input-halo']}).length) return;
             const {properties} = event.features[0];
             const direction = properties.calm ? 'Calm' : properties.dir + '° from';
             popup.setLngLat(event.lngLat)
@@ -723,6 +854,7 @@ function startMap() {
             spacing.onchange({target: spacing});
             updateVectors();
             setupFireLayers(map, popup);
+            setStationInputs = setupStationInputs(map, bridge);
             setupBasemaps(map);
             statusText('');
         });

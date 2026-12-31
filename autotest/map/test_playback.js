@@ -127,3 +127,18 @@ test('weather model controls follow the selected run and hide on clear or load f
     assert.ok(ui.modelResults.hidden);
     assert.equal(ui.modelStatus.textContent, '');
 });
+
+test('same-time point runs stay distinguishable when changing time zones', () => {
+    const {runs, ui} = picker();
+    const label = 'Point\n2025-05-20 14:00 MDT';
+    runs.replace([{label, name: 'north.fgbz'}, {label, name: 'south.fgbz'}]);
+    assert.equal(ui.runName.textContent, label + '\nnorth');
+    assert.equal(ui.runList.children[1].textContent, label + '\nsouth');
+    ui.runList.children[1].onclick();
+    runs.relabel(['Point\n20:00 UTC', 'Point\n20:00 UTC']);
+    assert.equal(ui.runName.textContent, 'Point\n20:00 UTC\nsouth');
+    assert.equal(ui.run.title, ui.runName.textContent);
+    runs.replace(['a', 'b'].map(folder => ({label, name: 'ridge.fgbz', url: 'file:///' + folder + '/ridge.fgbz'})));
+    assert.match(ui.runName.textContent, /a\/ridge/);
+    assert.match(ui.runList.children[1].textContent, /b\/ridge/);
+});

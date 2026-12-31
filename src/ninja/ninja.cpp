@@ -3691,7 +3691,8 @@ void ninja::writeOutputFiles()
                 }
 #endif
 
-                output.write(input.fgbzFile, "FlatGeoBufZip");
+                auto *stations = input.initializationMethod == WindNinjaInputs::pointInitializationFlag ? &input.stations : nullptr;
+                output.writeFlatGeoBufZip(input.fgbzFile, stations);
 
                 if(angTempGrid)
                 {
