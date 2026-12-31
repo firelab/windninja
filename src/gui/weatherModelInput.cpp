@@ -288,13 +288,13 @@ void WeatherModelInput::weatherModelComboBoxCurrentIndexChanged(int index)
 {
     if(ui->weatherModelComboBox->currentText().contains("PASTCAST"))
     {
-        ui->weatherModelSpinBox->setDisabled(true);
+        ui->weatherModelSpinBox->hide();
         ui->pastcastGroupBox->setVisible(true);
 
         return;
     }
 
-    ui->weatherModelSpinBox->setDisabled(false);
+    ui->weatherModelSpinBox->show();
     ui->pastcastGroupBox->setVisible(false);
 
     QStringList tooltipList;

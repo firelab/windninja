@@ -614,6 +614,14 @@ private slots:
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     WeatherModelInput weather(&ui);
+    auto *models = ui.weatherModelComboBox;
+    const int forecast = models->currentIndex();
+    const int pastcast = models->findText("PASTCAST", Qt::MatchContains);
+    QVERIFY(pastcast >= 0);
+    models->setCurrentIndex(pastcast);
+    QVERIFY(ui.weatherModelSpinBox->isHidden());
+    models->setCurrentIndex(forecast);
+    QVERIFY(!ui.weatherModelSpinBox->isHidden());
     ui.weatherModelGroupBox->setChecked(true);
     ui.elevationInputFileLineEdit->setProperty("fullpath", dir.filePath("dem.tif"));
     const QString folder = ui.weatherModelComboBox->currentText() +
