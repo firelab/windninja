@@ -634,27 +634,39 @@ void NinjaFoam::AddBcBlock(std::string &dataString)
         if(gammavalue != ""){
             if ( foamVersion == "2.2.0" ) {
                 pszPathToFile = CPLSPrintf("ninjafoam/2.2.0/0/%s", "genericTypeVal.tmp");
-            } else if ( foamVersion == "11" ) {
-                pszPathToFile = CPLSPrintf("ninjafoam/11/0/%s", "genericTypeVal.tmp");
-            } else {  // if ( foamVersion == "9" )
+            }
+            else if(usesModularSolver())
+            {
+                pszPathToFile = CPLSPrintf("ninjafoam/%s/0/%s", foamVersion.c_str(), "genericTypeVal.tmp");
+            }
+            else
+            { // if ( foamVersion == "9" )
                 pszPathToFile = CPLSPrintf("ninjafoam/9/0/%s", "genericTypeVal.tmp");
             }
         }
         else if(inletoutletvalue != ""){
             if ( foamVersion == "2.2.0" ) {
                 pszPathToFile = CPLSPrintf("ninjafoam/2.2.0/0/%s", "genericType.tmp");
-            } else if ( foamVersion == "11" ) {
-                pszPathToFile = CPLSPrintf("ninjafoam/11/0/%s", "genericType.tmp");
-            } else {  // if ( foamVersion == "9" )
+            }
+            else if(usesModularSolver())
+            {
+                pszPathToFile = CPLSPrintf("ninjafoam/%s/0/%s", foamVersion.c_str(), "genericType.tmp");
+            }
+            else
+            { // if ( foamVersion == "9" )
                 pszPathToFile = CPLSPrintf("ninjafoam/9/0/%s", "genericType.tmp");
             }
         }
         else{
             if ( foamVersion == "2.2.0" ) {
                 pszPathToFile = CPLSPrintf("ninjafoam/2.2.0/0/%s", "genericType-kep.tmp");
-            } else if ( foamVersion == "11" ) {
-                pszPathToFile = CPLSPrintf("ninjafoam/11/0/%s", "genericType-kep.tmp");
-            } else {  // if ( foamVersion == "9" )
+            }
+            else if(usesModularSolver())
+            {
+                pszPathToFile = CPLSPrintf("ninjafoam/%s/0/%s", foamVersion.c_str(), "genericType-kep.tmp");
+            }
+            else
+            { // if ( foamVersion == "9" )
                 pszPathToFile = CPLSPrintf("ninjafoam/9/0/%s", "genericType-kep.tmp");
             }
         }
@@ -662,9 +674,13 @@ void NinjaFoam::AddBcBlock(std::string &dataString)
     else{
         if ( foamVersion == "2.2.0" ) {
             pszPathToFile = CPLSPrintf("ninjafoam/2.2.0/0/%s", template_.c_str());
-        } else if ( foamVersion == "11" ) {
-            pszPathToFile = CPLSPrintf("ninjafoam/11/0/%s", template_.c_str());
-        } else {  // if ( foamVersion == "9" )
+        }
+        else if(usesModularSolver())
+        {
+            pszPathToFile = CPLSPrintf("ninjafoam/%s/0/%s", foamVersion.c_str(), template_.c_str());
+        }
+        else
+        { // if ( foamVersion == "9" )
             pszPathToFile = CPLSPrintf("ninjafoam/9/0/%s", template_.c_str());
         }
     }
@@ -856,9 +872,13 @@ void NinjaFoam::WriteFoamFiles()
     pszPath = CPLGetConfigOption( "WINDNINJA_DATA", NULL );
     if ( foamVersion == "2.2.0" ) {
         pszArchive = CPLSPrintf("%s/ninjafoam/2.2.0", pszPath);
-    } else if ( foamVersion == "11" ) {
-        pszArchive = CPLSPrintf("%s/ninjafoam/11", pszPath);
-    } else {  // if ( foamVersion == "9" )
+    }
+    else if(usesModularSolver())
+    {
+        pszArchive = CPLSPrintf("%s/ninjafoam/%s", pszPath, foamVersion.c_str());
+    }
+    else
+    { // if ( foamVersion == "9" )
         pszArchive = CPLSPrintf("%s/ninjafoam/9", pszPath);
     }
     //papszFileList = VSIReadDirRecursive( pszArchive );
@@ -886,12 +906,16 @@ void NinjaFoam::WriteFoamFiles()
             pszPath = CPLGetConfigOption( "WINDNINJA_DATA", NULL );
             if ( foamVersion == "2.2.0" ) {
                 pszArchive = CPLSPrintf("%s/ninjafoam/2.2.0", pszPath);
-            } else if ( foamVersion == "11" ) {
-                pszArchive = CPLSPrintf("%s/ninjafoam/11", pszPath);
-            } else {  // if ( foamVersion == "9" )
+            }
+            else if(usesModularSolver())
+            {
+                pszArchive = CPLSPrintf("%s/ninjafoam/%s", pszPath, foamVersion.c_str());
+            }
+            else
+            { // if ( foamVersion == "9" )
                 pszArchive = CPLSPrintf("%s/ninjafoam/9", pszPath);
             }
-            
+
             pszInput = CPLFormFilename(pszArchive, osFullPath.c_str(), "");
             pszOutput = CPLFormFilename(pszFoamPath, osFullPath.c_str(), "");
 
@@ -1216,16 +1240,23 @@ void NinjaFoam::writeBlockMesh()
     pszPath = CPLGetConfigOption( "WINDNINJA_DATA", NULL );
     if ( foamVersion == "2.2.0" ) {
         pszArchive = CPLSPrintf("%s/ninjafoam/2.2.0", pszPath);
-    } else if ( foamVersion == "11" ) {
-        pszArchive = CPLSPrintf("%s/ninjafoam/11", pszPath);
-    } else {  // if ( foamVersion == "9" )
+    }
+    else if(usesModularSolver())
+    {
+        pszArchive = CPLSPrintf("%s/ninjafoam/%s", pszPath, foamVersion.c_str());
+    }
+    else
+    { // if ( foamVersion == "9" )
         pszArchive = CPLSPrintf("%s/ninjafoam/9", pszPath);
     }
 
-    if( foamVersion == "9" || foamVersion == "11" ) {
+    if(foamVersion == "9" || usesModularSolver())
+    {
         pszInput = CPLFormFilename(pszArchive, "system/blockMeshDict", "");
         pszOutput = CPLFormFilename(pszFoamPath, "system/blockMeshDict", "");
-    } else {  // if ( foamVersion == "2.2.0" )
+    }
+    else
+    { // if ( foamVersion == "2.2.0" )
         pszInput = CPLFormFilename(pszArchive, "constant/polyMesh/blockMeshDict", "");
         pszOutput = CPLFormFilename(pszFoamPath, "constant/polyMesh/blockMeshDict", "");
     }
@@ -1307,9 +1338,13 @@ void NinjaFoam::writeMoveDynamicMesh()
     pszPath = CPLGetConfigOption( "WINDNINJA_DATA", NULL );
     if ( foamVersion == "2.2.0" ) {
         pszArchive = CPLSPrintf("%s/ninjafoam/2.2.0", pszPath);
-    } else if ( foamVersion == "11" ) {
-        pszArchive = CPLSPrintf("%s/ninjafoam/11", pszPath);
-    } else {  // if ( foamVersion == "9" )
+    }
+    else if(usesModularSolver())
+    {
+        pszArchive = CPLSPrintf("%s/ninjafoam/%s", pszPath, foamVersion.c_str());
+    }
+    else
+    { // if ( foamVersion == "9" )
         pszArchive = CPLSPrintf("%s/ninjafoam/9", pszPath);
     }
 
@@ -1487,7 +1522,7 @@ void NinjaFoam::MoveDynamicMesh()
 
             sp = CPLSpawnAsync(NULL, papszArgv, FALSE, TRUE, TRUE, NULL);
         }
-        else if ( foamVersion == "11" )
+        else if(usesModularSolver())
         {
             const char *const papszArgv[] = { "mpiexec",
                                       "-np",
@@ -1569,7 +1604,7 @@ void NinjaFoam::MoveDynamicMesh()
 
         CPLSpawnedProcess *sp;
 
-        if( foamVersion == "11" )
+        if(usesModularSolver())
         {
             const char *const papszArgv[] = { "foamRun",
                                               "-solver",
@@ -1760,8 +1795,8 @@ void NinjaFoam::UpdateSimpleFoamControlDict()
 void NinjaFoam::TopoSet()
 {
     int nRet = -1;
-    
-    if( foamVersion == "9" || foamVersion == "11" )
+
+    if(foamVersion == "9" || usesModularSolver())
     {
         const char *const papszArgv[] = { "topoSet",
                                         "-case",
@@ -1800,13 +1835,14 @@ void NinjaFoam::TopoSet()
 void NinjaFoam::RefineMesh()
 {
     int nRet = -1;
-    
-    if( foamVersion == "9" || foamVersion == "11" )
+
+    if(foamVersion == "9" || usesModularSolver())
     {
-        const char *const papszArgv[] = { "refineMesh",
-                                        "-case",
-                                        pszFoamPath,
-                                        NULL };
+        const char *const papszArgv[] = {"refineMesh",
+                                         "-case",
+                                         pszFoamPath,
+                                         foamVersion == "14" ? "-noOverwrite" : nullptr,
+                                         NULL};
 
         VSILFILE *fout = VSIFOpenL(CPLFormFilename(pszFoamPath, "log.refineMesh", ""), "w");
         
@@ -1895,12 +1931,12 @@ void NinjaFoam::RenumberMesh()
 {
     int nRet = -1;
 
-    const char *const papszArgv[] = { "renumberMesh", 
-                                      "-case",
-                                      pszFoamPath,
-                                      "-latestTime",
-                                      "-overwrite", 
-                                      NULL };
+    const char *const papszArgv[] = {"renumberMesh",
+                                     "-case",
+                                     pszFoamPath,
+                                     "-latestTime",
+                                     foamVersion == "14" ? nullptr : "-overwrite",
+                                     NULL};
 
     VSILFILE *fout = VSIFOpenL(CPLFormFilename(pszFoamPath, "log.renumberMesh", ""), "w");
 
@@ -1913,7 +1949,7 @@ void NinjaFoam::RenumberMesh()
 
 void NinjaFoam::ApplyInit()
 {
-    if( foamVersion == "11" )
+    if(usesModularSolver())
     {
         const char *pszInput = CPLFormFilename(pszFoamPath, "constant/dynamicMeshDict", "");
         const char *pszOutput = CPLFormFilename(pszFoamPath, "constant/dynamicMeshDict__moveDynamicMesh", "");
@@ -1978,7 +2014,7 @@ bool NinjaFoam::SimpleFoam()
                                        NULL };
             sp = CPLSpawnAsync(NULL, papszArgv, FALSE, TRUE, TRUE, NULL);
         }
-        else if ( foamVersion == "11" )
+        else if(usesModularSolver())
         {
             const char *const papszArgv[] = { "mpiexec",
                                       "-np",
@@ -2042,7 +2078,7 @@ bool NinjaFoam::SimpleFoam()
 
         CPLSpawnedProcess *sp;
 
-        if( foamVersion == "11" )
+        if(usesModularSolver())
         {
             const char *const papszArgv[] = { "foamRun",
                                            "-solver",
@@ -2118,7 +2154,7 @@ void NinjaFoam::Sample()
                                           NULL };
         nRet = CPLSpawn(papszArgv, NULL, fout, TRUE);
     }
-    else if( foamVersion == "11" )
+    else if(usesModularSolver())
     {
         const char *const papszArgv[] = { "foamPostProcess",
                                           "-case",
@@ -2707,7 +2743,7 @@ bool NinjaFoam::SampleRawOutput()
 
     AsciiGrid<double> foamU, foamV;
     int rc;
-    if( foamVersion == "11" )
+    if(usesModularSolver())
     {
         SanitizeOutput_foam10();
     }
@@ -2821,7 +2857,7 @@ void NinjaFoam::generateMassMesh()
     massMesh_w.allocate(&massMesh);
     massMesh_k.allocate(&massMesh);
 
-    if( foamVersion == "11" )
+    if(usesModularSolver())
     {
         readInProbeData_foam10( massMesh.XORD, massMesh.YORD, massMesh.ZORD, input.dem.xllCorner, input.dem.yllCorner, input.dem.get_nCols(), input.dem.get_nRows(), massMesh.nlayers, massMesh_u, massMesh_v, massMesh_w, massMesh_k );
     }
@@ -2963,7 +2999,7 @@ void NinjaFoam::runProbeSample()
         pszOutput2 = CPLFormFilename(pszFoamPath, "system/sampleDict", "");
         CopyFile(pszInput2, pszOutput2);
     }
-    else if( foamVersion == "11" )
+    else if(usesModularSolver())
     {
         const char *const papszArgv[] = { "foamPostProcess",
                                           "-case",
@@ -4316,10 +4352,13 @@ void NinjaFoam::UpdateExistingCase()
     //many files are overwritten by writeFoamFiles(), most with the same values replaced back in
     //make a tmp copy of those files overwritten by writeFoamFiles(), but where the values are not replaced back in
     std::string tmpPath = CPLGetPath(input.dem.fileName.c_str());
-    if( foamVersion == "9" || foamVersion == "11" ) {
+    if(foamVersion == "9" || usesModularSolver())
+    {
         CopyFile(CPLFormFilename(pszFoamPath,     "system/blockMeshDict", ""),
                  CPLFormFilename(tmpPath.c_str(), "blockMeshDict", ""));
-    } else {  // if( foamVersion == "2.2.0" )
+    }
+    else
+    { // if( foamVersion == "2.2.0" )
         CopyFile(CPLFormFilename(pszFoamPath,     "constant/polyMesh/blockMeshDict", ""),
                  CPLFormFilename(tmpPath.c_str(), "blockMeshDict", ""));
     }
@@ -4333,10 +4372,13 @@ void NinjaFoam::UpdateExistingCase()
     WriteFoamFiles();
 
     //put the tmp copy files back, delete the leftover tmp files from the tmp location
-    if( foamVersion == "9" || foamVersion == "11" ) {
+    if(foamVersion == "9" || usesModularSolver())
+    {
         CopyFile(CPLFormFilename(tmpPath.c_str(), "blockMeshDict", ""),
                  CPLFormFilename(pszFoamPath,     "system/blockMeshDict", ""));
-    } else {  // if( foamVersion == "2.2.0" )
+    }
+    else
+    { // if( foamVersion == "2.2.0" )
         CopyFile(CPLFormFilename(tmpPath.c_str(), "blockMeshDict", ""),
                  CPLFormFilename(pszFoamPath,     "constant/polyMesh/blockMeshDict", ""));
     }

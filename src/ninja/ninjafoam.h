@@ -89,7 +89,11 @@ public:
 
 private:
     std::string foamVersion;
-    
+    bool usesModularSolver() const
+    {
+        return foamVersion == "11" || foamVersion == "14";
+    }
+
     static const char *pszFoamPath;
 
     /* OpenFOAM case setup */

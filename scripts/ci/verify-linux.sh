@@ -3,9 +3,11 @@
 root=${1:?installation prefix required}
 work=${2:?temporary directory required}
 # OpenFOAM startup probes can return nonzero under errexit.
-source /opt/openfoam11/etc/bashrc
+wn_version=${3:-11}
+source "/opt/openfoam$wn_version/etc/bashrc"
 set -euo pipefail
-[[ $WM_PROJECT_VERSION == 11 ]]
+[[ $WM_PROJECT_VERSION == "$wn_version" ]]
+test -s "$root/share/windninja/ninjafoam/$wn_version/system/fvSolution"
 mkdir -p "$work"
 test -s "$FOAM_USER_LIBBIN/libWindNinja.so"
 test -x "$FOAM_USER_APPBIN/applyInit"
@@ -34,6 +36,7 @@ for threads in 1 2; do
             echo "Unexpected GeoTIFF output in ASCII-only run" >&2
             exit 1
         fi
+        grep -Eq "Version:[[:space:]]+$wn_version[[:space:]]*$" NINJAFOAM_*/log.simpleFoam
         grep -Eq "^nProcs[[:space:]]*:[[:space:]]*$threads$" NINJAFOAM_*/log.simpleFoam
         for field in vel ang; do
             grid=(*_"$field".asc)
