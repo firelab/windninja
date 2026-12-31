@@ -30,6 +30,7 @@
 #include "surfaceInput.h"
 #include "demFootprint.h"
 #include <algorithm>
+#include <QSaveFile>
 
 SurfaceInput::SurfaceInput(Ui::MainWindow *ui,
                                    MapBridge *mapBridge,
@@ -39,6 +40,7 @@ SurfaceInput::SurfaceInput(Ui::MainWindow *ui,
       mapBridge(mapBridge)
 {
     progress = nullptr;
+    connect(&futureWatcher, &QFutureWatcher<int>::finished, this, &SurfaceInput::fetchDEMFinished);
 
     connect(this, &SurfaceInput::updateProgressMessageSignal, this, &SurfaceInput::updateProgressMessage, Qt::QueuedConnection);
 
@@ -88,26 +90,18 @@ SurfaceInput::SurfaceInput(Ui::MainWindow *ui,
     connect(this, &SurfaceInput::updateState, &AppState::instance(), &AppState::updateSurfaceInputState);
 }
 
+SurfaceInput::~SurfaceInput()
+{
+    // The fetch callback uses this object until the worker returns.
+    futureWatcher.waitForFinished();
+}
+
 void SurfaceInput::updateProgressMessage(const QString message)
 {
-    if(progress)
-    {
-        progress->setLabelText(message);
-        progress->setWindowTitle(tr("Error"));
-        progress->setCancelButtonText(tr("Close"));
-        progress->setAutoClose(false);
-        progress->setAutoReset(false);
-        progress->setRange(0, 1);
-        progress->setValue(progress->maximum());
-    }
+    if(downloadDir)
+        downloadMessage = message;
     else
-    {
-        QMessageBox::critical(
-            nullptr,
-            QApplication::tr("Error"),
-            message+"\n"
-        );
-    }
+        QMessageBox::critical(nullptr, QApplication::tr("Error"), message);
 }
 
 static void comMessageHandler(const char *pszMessage, void *pUser)
@@ -340,7 +334,6 @@ void SurfaceInput::surfaceInputDownloadButtonClicked()
         west
     };
 
-    QString defaultName = "";
     QString downloadsPath;
     QFileInfo inputFileDirInfo(inputFileDir);
     if(!ui->elevationInputFileLineEdit->property("fullpath").toString().isEmpty())
@@ -355,19 +348,6 @@ void SurfaceInput::surfaceInputDownloadButtonClicked()
     {
         downloadsPath = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     }
-
-    QString demFilePath = QFileDialog::getSaveFileName(ui->centralwidget, "Save DEM File", downloadsPath + "/.tif", "TIF Files (*.tif)");
-
-    if(demFilePath.isEmpty())
-    {
-        return;
-    }
-
-    if(!demFilePath.endsWith(".tif", Qt::CaseInsensitive))
-    {
-        demFilePath += ".tif";
-    }
-    std::string demFile = demFilePath.toStdString();
 
     double resolution = -1.0;  // let the dem fetcher use the raw dem resolution
     std::string fetchType;
@@ -384,7 +364,45 @@ void SurfaceInput::surfaceInputDownloadButtonClicked()
         break;
     }
 
-    startFetchDEM(boundingBox, demFile, resolution, fetchType);
+    downloadDir = std::make_unique<QTemporaryDir>();
+    if(!downloadDir->isValid())
+    {
+        QMessageBox::critical(ui->centralwidget, tr("Download failed"), downloadDir->errorString());
+        downloadDir.reset();
+        return;
+    }
+
+    ui->surfaceInputDownloadButton->setEnabled(false);
+    emit writeToConsoleSignal("Downloading DEM file...");
+    const auto temporaryFile = downloadDir->filePath("surface.tif").toStdString();
+    auto future = QtConcurrent::run(&SurfaceInput::fetchDEMFile, this, boundingBox, temporaryFile, resolution, fetchType);
+
+    QFileDialog dialog(ui->centralwidget, tr("Save DEM File"), downloadsPath, tr("TIF Files (*.tif)"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix("tif");
+    pendingDownloadDemFilePath.clear();
+    if(dialog.exec() == QDialog::Accepted)
+    {
+        pendingDownloadDemFilePath = dialog.selectedFiles().first();
+        if(!pendingDownloadDemFilePath.endsWith(".tif", Qt::CaseInsensitive))
+        {
+            pendingDownloadDemFilePath += ".tif";
+            if(QFile::exists(pendingDownloadDemFilePath) &&
+               QMessageBox::question(ui->centralwidget, tr("Replace file"), tr("Replace %1?").arg(pendingDownloadDemFilePath)) != QMessageBox::Yes)
+                pendingDownloadDemFilePath.clear();
+        }
+    }
+
+    if(!pendingDownloadDemFilePath.isEmpty() && !future.isFinished())
+    {
+        progress = new QProgressDialog(tr("Downloading DEM file..."), QString(), 0, 0, ui->centralwidget);
+        progress->setWindowModality(Qt::WindowModal);
+        progress->setCancelButton(nullptr);
+        progress->show();
+    }
+
+    // setFuture also reports completion if the fetch finished inside the dialog's event loop.
+    futureWatcher.setFuture(future);
 }
 
 void SurfaceInput::elevationInputFileDownloadButtonClicked()
@@ -595,92 +613,83 @@ void SurfaceInput::elevationInputFileOpenButtonClicked()
     ui->elevationInputFileLineEdit->setToolTip(demFilePath);
 }
 
-void SurfaceInput::startFetchDEM(QVector<double> boundingBox, std::string demFile, double resolution, std::string fetchType)
+static QString saveDownloadedDem(const QString &sourcePath, const QString &destination)
 {
-    emit writeToConsoleSignal("Downloading DEM file...");
+    QFile source(sourcePath);
+    if(!QFile::exists(destination) && source.rename(destination))
+        return {};
 
-    progress = new QProgressDialog("Downloading DEM file...", QString(), 0, 0, ui->centralwidget);
-    progress->setWindowModality(Qt::WindowModal);
-    progress->setCancelButton(nullptr);
-    progress->setMinimumDuration(0);
-    progress->setAutoClose(true);
-    progress->show();
-
-    pendingDownloadDemFilePath = QString::fromStdString(demFile);
-
-    futureWatcher = new QFutureWatcher<int>(this);
-    QFuture<int> future = QtConcurrent::run(&SurfaceInput::fetchDEMFile, this, boundingBox, demFile, resolution, fetchType);
-    futureWatcher->setFuture(future);
-
-    connect(futureWatcher, &QFutureWatcher<int>::finished, this, &SurfaceInput::fetchDEMFinished);
-    connect(progress, &QProgressDialog::canceled, this, &SurfaceInput::fetchDEMFinished);
+    // Preserve an existing destination until the entire replacement is ready.
+    QSaveFile output(destination);
+    if(!source.open(QIODevice::ReadOnly))
+        return source.errorString();
+    if(!output.open(QIODevice::WriteOnly))
+        return output.errorString();
+    QByteArray buffer(1024 * 1024, Qt::Uninitialized);
+    while(true)
+    {
+        const auto count = source.read(buffer.data(), buffer.size());
+        if(count < 0)
+            return source.errorString();
+        if(count == 0)
+            break;
+        if(output.write(buffer.constData(), count) != count)
+            return output.errorString();
+    }
+    return output.commit() ? QString() : output.errorString();
 }
 
 void SurfaceInput::fetchDEMFinished()
 {
-    if(!futureWatcher)
+    auto directory = std::move(downloadDir);
+    const QString message = downloadMessage;
+    downloadMessage.clear();
+    ui->surfaceInputDownloadButton->setEnabled(true);
+    const bool canceled = pendingDownloadDemFilePath.isEmpty() || (progress && progress->wasCanceled());
+    if(progress)
     {
+        progress->hide();
+        progress->deleteLater();
+        progress = nullptr;
+    }
+    if(canceled)
+    {
+        emit writeToConsoleSignal("DEM download discarded.");
         return;
     }
 
-    if(progress && progress->wasCanceled())
+    if(futureWatcher.result() < 0)
     {
-        futureWatcher->waitForFinished();
+        emit writeToConsoleSignal("Failed to download DEM file.");
+        QMessageBox::critical(ui->centralwidget, tr("Download failed"), message.isEmpty() ? tr("Failed to download DEM file.") : message);
+        return;
     }
-    else
+
+    const QString error = saveDownloadedDem(directory->filePath("surface.tif"), pendingDownloadDemFilePath);
+    if(!error.isEmpty())
     {
-        // get the return value of the QtConcurrent::run() function
-        int result = futureWatcher->future().result();
+        QMessageBox::critical(ui->centralwidget, tr("Save failed"), tr("Cannot save %1. %2").arg(pendingDownloadDemFilePath, error));
+        return;
+    }
+    emit writeToConsoleSignal("Finished downloading DEM file.", Qt::darkGreen);
+    bool retVal = true;
 
-        if(result >= 0)  // returned NINJA_SUCCESS, or a nNoDataCount value
-        {
-            emit writeToConsoleSignal("Finished downloading DEM file.", Qt::darkGreen);
+    // check and attempt to fill the downloaded dem file for NO_DATA values
+    retVal = checkAndFillDownloadedDemNoDataValues(pendingDownloadDemFilePath);
 
-            bool retVal = true;
+    if(retVal == true)
+    {
+        retVal = loadDemMetadata(pendingDownloadDemFilePath);
+    }
 
-            // check and attempt to fill the downloaded dem file for NO_DATA values
-            retVal = checkAndFillDownloadedDemNoDataValues(pendingDownloadDemFilePath);
+    if(retVal == true)
+    {
+        ui->elevationInputFileLineEdit->setProperty("fullpath", pendingDownloadDemFilePath);
+        elevationInputFileLineEditSetTextAndForceSignal(QFileInfo(pendingDownloadDemFilePath).fileName());
+        ui->elevationInputFileLineEdit->setToolTip(pendingDownloadDemFilePath);
+        ui->inputsStackedWidget->setCurrentIndex(3);
 
-            if(retVal == true)
-            {
-                retVal = loadDemMetadata(pendingDownloadDemFilePath);
-            }
-
-            if(retVal == true)
-            {
-                ui->elevationInputFileLineEdit->setProperty("fullpath", pendingDownloadDemFilePath);
-                elevationInputFileLineEditSetTextAndForceSignal(QFileInfo(pendingDownloadDemFilePath).fileName());
-                ui->elevationInputFileLineEdit->setToolTip(pendingDownloadDemFilePath);
-                ui->inputsStackedWidget->setCurrentIndex(3);
-
-                mapBridge->setRuns({});
-            }
-
-            //else  // if(retVal == false)
-            //{
-            //    // message is handled in the various underlying functions
-            //    // don't want to return here, need to wrap up all the other todos of this finished() function or things won't close properly
-            //    //return;
-            //}
-
-            if(progress)
-            {
-                progress->close();
-                progress->deleteLater();
-                progress = nullptr;
-            }
-        }
-        else
-        {
-            emit writeToConsoleSignal("Failed to download DEM file.");
-        }
-
-        // delete the futureWatcher every time, whether success or failure
-        if(futureWatcher)
-        {
-            futureWatcher->deleteLater();
-            futureWatcher = nullptr;
-        }
+        mapBridge->setRuns({});
     }
 }
 

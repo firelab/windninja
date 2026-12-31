@@ -40,6 +40,8 @@
 #include <QFileDialog>
 #include <QDebug>
 #include <QFuture>
+#include <QTemporaryDir>
+#include <memory>
 #include <QFutureWatcher>
 #include <QProgressDialog>
 #include <QMessageBox>
@@ -53,6 +55,7 @@ public:
     SurfaceInput(Ui::MainWindow* ui,
                     MapBridge* mapBridge,
                     QObject* parent = nullptr);
+    ~SurfaceInput() override;
     double computeMeshResolution(int index, bool isMomemtumChecked);
     void updateMeshResolutionByUnits();
     void setInputFileDir(QString dir);
@@ -89,7 +92,9 @@ private:
     MapBridge *mapBridge;
 
     QProgressDialog *progress;
-    QFutureWatcher<int> *futureWatcher;
+    QFutureWatcher<int> futureWatcher;
+    std::unique_ptr<QTemporaryDir> downloadDir;
+    QString downloadMessage;
 
     QString pendingDownloadDemFilePath;
 
@@ -110,7 +115,6 @@ private:
     void elevationInputFileLineEditSetTextAndForceSignal(const QString &demFilePath);
     void computeBoundingBox(double centerLat, double centerLon, double radius, double boundingBox[4]);
     void computePointRadius(double north, double east, double south, double west, double pointRadius[3]);
-    void startFetchDEM(QVector<double> boundingBox, std::string demFile, double resolution, std::string fetchType);
     void showInvalidCase(QString message);
 };
 
