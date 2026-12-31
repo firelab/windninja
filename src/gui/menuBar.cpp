@@ -236,8 +236,6 @@ MenuBar::MenuBar(Ui::MainWindow* ui, MapBridge *mapBridge, QObject* parent)
     connect(ui->exitWindNinjaAction, &QAction::triggered, ui->centralwidget->window(), &QWidget::close);
 
     // QMenu optionsMenu "Options" actions
-    //connect(ui->enableConsoleOutputAction, &QAction::toggled, ui->consoleDockWidget, &QDockWidget::setVisible);
-    //connect(ui->consoleDockWidget, &QDockWidget::visibilityChanged, ui->enableConsoleOutputAction, &QAction::setChecked);  // if closed from the QDockWidget itself, unchecks the menuAction
     connect(ui->writeConsoleOutputAction, &QAction::triggered, this, &MenuBar::writeConsoleOutputActionTriggered);
 
     ui->optionsMenu->addAction(tr("Save map snapshot…"), this, &MenuBar::snapshotRequested);
@@ -269,7 +267,6 @@ MenuBar::MenuBar(Ui::MainWindow* ui, MapBridge *mapBridge, QObject* parent)
     connect(ui->supportEmailAction, &QAction::triggered, this, &MenuBar::supportEmailActionTriggered);
     connect(ui->submitBugReportAction, &QAction::triggered, this, &MenuBar::submitBugReportActionTriggered);
     //connect(ui->aboutQtAction, &QAction::triggered, this, &QApplication::aboutQt);
-    connect(ui->enableConsoleOutputAction, &QAction::toggled, this, &MenuBar::enableConsoleOutputActionToggled);
 
     connect(ui->loadMapVisualizationAction, &QAction::triggered, this, &MenuBar::loadMapVisualizationActionTriggered);
 }
@@ -584,11 +581,6 @@ void MenuBar::submitBugReportActionTriggered()
             QMessageBox::Ok
             );
     }
-}
-
-void MenuBar::enableConsoleOutputActionToggled(bool toggled)
-{
-    ui->consoleTextEdit->setVisible(toggled);
 }
 
 void MenuBar::loadMapVisualizationActionTriggered()

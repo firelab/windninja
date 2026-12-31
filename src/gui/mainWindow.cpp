@@ -28,6 +28,7 @@
  *****************************************************************************/
 
 #include "mainWindow.h"
+#include "consoleDock.h"
 #include <QCloseEvent>
 #include <QPainter>
 
@@ -36,6 +37,7 @@ MainWindow::MainWindow(QWidget *parent)
     ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
+    setupConsoleDock(ui);
     setContentsMargins(1, 1, 1, 1);
     resize(1200, 700);
     ui->treeWidget->expandAll();
@@ -265,11 +267,6 @@ static void comMessageHandler(const char *pszMessage, void *pUser)
 
 void MainWindow::writeToConsole(QString message, QColor color)
 {
-    // if( ui->consoleDockWidget->isFloating() && color == Qt::white )
-    // {
-    //     color = Qt::black;
-    // }
-
     ui->consoleTextEdit->setTextColor(color);
     ui->consoleTextEdit->append(QString::number(lineNumber) + ": " + message);
     ui->consoleTextEdit->repaint();
