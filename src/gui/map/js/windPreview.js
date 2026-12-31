@@ -153,7 +153,7 @@ function setupStationInputs(map, bridge) {
     });
     return (inputs, legend, newBatch = false) => {
         popup.remove();
-        if (newBatch || !current) toggle.checked = true;
+        if (newBatch) toggle.checked = true;
         current = inputs && legend?.rows.length ? {...inputs, rows: legend.rows} : null;
         element('stationInputResults').hidden = !current;
         return draw();
@@ -309,16 +309,26 @@ function createRunPicker(load) {
         list.replaceChildren();
         runs.forEach((run, i) => {
             const option = document.createElement('button');
-            option.textContent = run.label;
             option.onclick = () => select(i);
             list.appendChild(option);
         });
+        relabel(runs.map(run => run.label));
         if (runs.length) select(0, {preserveView: false});
     }
 
     function relabel(labels) {
         if (labels.length !== runs.length) return;
-        labels.forEach((label, i) => { list.children[i].textContent = label; });
+        const counts = new Map();
+        for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
+        const names = labels.map((label, i) => counts.get(label) > 1
+            ? label + '\n' + runs[i].name.replace(/\.fgbz$/i, '') : label);
+        counts.clear();
+        for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
+        names.forEach((name, i) => {
+            // The same filename can occur in multiple output directories.
+            list.children[i].textContent = counts.get(name) > 1
+                ? labels[i] + '\n' + decodeURI(runs[i].url) : name;
+        });
         update(button.disabled);
     }
 

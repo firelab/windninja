@@ -206,13 +206,18 @@ test('station input arrows follow playback independently of live observations', 
     const station = {id: 'Ridge', lon: -111, lat: 45, speed: 10, direction: 270,
         heightMeters: 6.1, temperatureC: -4, cloudPercent: 20};
     const inputs = {stations: [station], unit: 'mph', time: '2025-05-20T20:00:00Z'};
-    load(inputs);
+    setInputs(inputs, {rows}, true);
     assert.equal(controls.stationInputResults.hidden, false);
     assert.equal(controls.stationInputs.checked, true);
     assert.equal(data.length, 1);
     controls.stationInputs.checked = false;
     controls.stationInputs.onchange();
     load(inputs);
+    assert.equal(data.length, 0);
+    load(null);
+    assert.equal(controls.stationInputResults.hidden, true);
+    load(inputs);
+    assert.equal(controls.stationInputs.checked, false);
     assert.equal(data.length, 0);
     setInputs(inputs, {rows}, true);
     assert.equal(controls.stationInputs.checked, true);
@@ -253,4 +258,26 @@ test('station timestamps distinguish repeated hours and fall back to UTC for unk
     assert.equal(clock.stamp(first), '2025-11-02 01:00 MDT (2025-11-02 07:00 UTC)');
     assert.equal(clock.stamp(first + 3600000), '2025-11-02 01:00 MST (2025-11-02 08:00 UTC)');
     assert.equal(stationClock('Invalid/Zone').stamp(first), '2025-11-02 07:00 UTC');
+});
+
+test('180 days of minute observations render with bounded SVG size and exact extremes', () => {
+    const document = {createElementNS() {
+        return {children: [], appendChild(child) { this.children.push(child); },
+            setAttribute(name, value) { this[name] = value; }};
+    }};
+    const page = viewer(['stationHistory'], {document});
+    const points = Array.from({length: 180 * 24 * 60}, (_, i) => ({time: i * 60000, value: 5}));
+    points[123].value = -25;
+    points[124].value = 35;
+    const end = points.at(-1).time;
+    const chart = page.stationScatter({key: 'air_temp', label: 'Temperature', unit: '°C'},
+        points, 0, end, true, page.stationClock('UTC'));
+    const dots = chart.children.filter(child => child.cx !== undefined);
+    assert.ok(dots.length <= 4 * 152);
+    assert.equal(dots[0].cx, 32);
+    assert.equal(dots.at(-1).cx, 184);
+    assert.ok(dots.some(dot => dot.children[0].textContent.includes('02:03 UTC · -25 °C')));
+    assert.ok(dots.some(dot => dot.children[0].textContent.includes('02:04 UTC · 35 °C')));
+    assert.ok(chart.children.some(child => child.textContent === -26));
+    assert.ok(chart.children.some(child => child.textContent === 35));
 });
