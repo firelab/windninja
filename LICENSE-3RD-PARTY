@@ -42,23 +42,16 @@ Third‑Party Dependencies and Their Licenses
      Qt GPL Exception.
    * Full text: https://doc.qt.io/qt-6/licensing.html
 
-7. **Leaflet**
-   * Used for: the interactive web‑map UI (displaying wind vectors,
-     drawing tools, etc.) located under `data/leaflet/`.
-   * License: BSD 2‑Clause “Simplified” License
-   * Full text: https://github.com/Leaflet/Leaflet/blob/master/LICENSE
-
-8. **Leaflet‑draw (plugin)**
-   * Used for: drawing polylines, polygons, rectangles, circles, etc. on the
-     Leaflet map (found in `data/leaflet/draw/`).
-   * License: BSD 2‑Clause “Simplified” License
-   * Full text: https://github.com/Leaflet/Leaflet.draw/blob/develop/docs/highlight/LICENSE
-
-8. **Leaflet-Control-Layers-Tree (plugin)**
-   * Used for: allowing a tree structure for the layers layout
-     Leaflet map (found in `data/leaflet/`).
+7. **MapLibre GL JS**
+   * Used for: rendering the interactive GUI map.
    * License: BSD 3-Clause License
-   * Full text: https://github.com/jjimenezshaw/Leaflet.Control.Layers.Tree/blob/master/LICENSE
+   * Full text: `src/gui/map/maplibre/LICENSE.txt`
+
+8. **Wind archive libraries** (`src/gui/map/vendor/`)
+   * JSZip decompresses wind archives (MIT or GPLv3).
+     https://github.com/Stuk/jszip/blob/main/LICENSE.markdown
+   * FlatGeobuf decodes wind features (BSD 2-Clause License).
+     https://github.com/flatgeobuf/flatgeobuf/blob/master/LICENSE
 
 9. **OpenFOAM**
    * Used for: optional high‑resolution CFD simulations when the user
