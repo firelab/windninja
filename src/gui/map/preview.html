@@ -39,12 +39,15 @@
               background: var(--panel); box-shadow: 0 2px 12px #14384438; border-radius: 7px; font-size: 13px; }
     #layersToggle { display: flex; justify-content: space-between; align-items: center; gap: 10px;
                     border: 0; padding: 9px 13px; font-weight: 600; color: var(--heading); flex: none; }
-    #layersToggle::after { content: '−'; font-size: 16px; }
-    #layersToggle[aria-expanded="false"]::after { content: '+'; }
+    #layersToggle::after, #layerBody summary::after, .display-row button::after {
+        content: '+'; font-size: 16px; line-height: 1; }
+    #layersToggle[aria-expanded="true"]::after, #layerBody details[open] > summary::after,
+    .display-row button[aria-expanded="true"]::after { content: '−'; }
     #layerBody { width: 234px; max-width: 100%; overflow: auto; overscroll-behavior: contain; }
     #layerBody > details { border-top: 1px solid var(--edge); padding: 0 13px; }
     #layerBody > details[open] { padding-bottom: 10px; }
-    #layerBody summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--heading);
+    #layerBody summary { display: flex; justify-content: space-between; align-items: center; list-style: none;
+                         cursor: pointer; font-size: 12px; font-weight: 600; color: var(--heading);
                          padding: 9px 13px; margin: 0 -13px; }
     #layerBody summary:hover { background: var(--hover); }
     #layerBody label { min-height: 25px; }
@@ -58,9 +61,7 @@
     .result-group .display-row { padding-left: 6px; }
     .result-group + .result-group { border-top: 1px solid var(--edge); padding-top: 8px; }
     .display-row { display: flex; justify-content: space-between; align-items: center; }
-    .display-row button { border: 0; padding: 4px 8px; color: var(--heading); }
-    .display-row button::after { content: '+'; }
-    .display-row button[aria-expanded="true"]::after { content: '−'; }
+    .display-row button { border: 0; padding: 4px 8px; margin-right: -8px; color: var(--heading); }
     .display-options { min-width: 0; margin: 0 0 5px 6px; padding: 0 0 0 10px;
                        border: 0; border-left: 2px solid var(--edge); }
     .display-options:disabled label { color: var(--disabled-ink); }
@@ -187,12 +188,19 @@
             </details>
             <details open>
                 <summary>Surface</summary>
-                <label><input id="boundary" type="checkbox" checked disabled>DEM boundary</label>
-                <label><input id="showDem" type="checkbox" checked disabled>DEM elevation</label>
-                <label class="slider">Opacity
-                    <input id="demOpacity" type="range" min="0" max="100" value="78" disabled aria-label="DEM opacity">
-                    <output id="demPercent" for="demOpacity">78%</output>
-                </label>
+                <label id="boundaryRow" hidden><input id="boundary" type="checkbox" checked disabled>DEM boundary</label>
+                <div id="demLayer" hidden>
+                    <div class="display-row">
+                        <label><input id="showDem" type="checkbox" checked disabled>DEM elevation</label>
+                        <button aria-controls="demOptions" aria-expanded="false" aria-label="DEM elevation settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="demOptions" aria-label="DEM elevation settings" hidden>
+                        <label class="slider">Opacity
+                            <input id="demOpacity" type="range" min="0" max="100" value="78" disabled aria-label="DEM opacity">
+                            <output id="demPercent" for="demOpacity">78%</output>
+                        </label>
+                    </fieldset>
+                </div>
                 <label><input id="terrain" type="checkbox" disabled>3D terrain</label>
                 <label class="slider" id="relief" hidden>Relief
                     <input id="scale" type="range" min="0.5" max="3" step="0.1" value="1">
