@@ -139,6 +139,7 @@ private slots:
     other.close();
     release->release();
     QTRY_VERIFY(ui.surfaceInputDownloadButton->isEnabled());
+    QVERIFY(!QFile::exists(invalidPath));
     QCOMPARE(prompts, 1);
     QVERIFY(other.open(QIODevice::ReadOnly));
     QCOMPARE(other.readAll(), QByteArray("keep"));
