@@ -263,6 +263,27 @@
                     </fieldset>
                     <div id="windRasterStatus" role="status"></div>
                 </div>
+                <div class="result-group" id="stationInputResults" role="group" aria-labelledby="stationInputHeading" hidden>
+                    <h3 id="stationInputHeading">Point initialization</h3>
+                    <div class="display-row">
+                        <label><input id="stationInputs" type="checkbox">Weather station inputs</label>
+                        <button aria-controls="stationInputsOptions" aria-expanded="false" aria-label="Weather station inputs settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="stationInputsOptions" aria-label="Weather station inputs settings" disabled hidden>
+                        <label class="slider">Opacity
+                            <input id="stationInputOpacity" type="range" min="0" max="100" step="1" value="100" aria-label="Weather station inputs opacity">
+                            <output for="stationInputOpacity">100%</output>
+                        </label>
+                        <label class="slider">Thickness
+                            <input id="stationInputThickness" type="range" min="50" max="300" step="10" value="100" aria-label="Weather station inputs thickness">
+                            <output for="stationInputThickness">100%</output>
+                        </label>
+                        <label class="slider">Length
+                            <input id="stationInputLength" type="range" min="50" max="300" step="10" value="100" aria-label="Weather station inputs length">
+                            <output for="stationInputLength">100%</output>
+                        </label>
+                    </fieldset>
+                </div>
                 <div class="result-group" id="modelResults" role="group" aria-labelledby="modelHeading" hidden>
                     <h3 id="modelHeading">Weather model data</h3>
                     <div class="display-row">

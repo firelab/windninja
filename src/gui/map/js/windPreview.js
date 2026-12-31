@@ -43,7 +43,105 @@ async function readWindFile(file, showProgress = true) {
         }
     }
     if (!field.count) throw new Error('This archive contains no wind vectors.');
-    return {field, legend: showProgress ? await readLegend(zip, field) : null};
+    return {field, legend: showProgress ? await readLegend(zip, field) : null,
+        inputs: showProgress ? await readStationInputs(zip) : null};
+}
+
+async function readStationInputs(zip) {
+    const entries = zip.file(/_stations\.json$/i);
+    if (entries.length !== 1) return null;
+    try {
+        const data = JSON.parse(await entries[0].async('string'));
+        const unit = speedUnit(data.units);
+        if (!unit || !Array.isArray(data.stations)) return null;
+        const stations = data.stations.filter(s => typeof s?.id === 'string' &&
+            [s.lon, s.lat, s.speed, s.direction, s.heightMeters, s.temperatureC, s.cloudPercent].every(Number.isFinite) &&
+            Math.abs(s.lon) <= 180 && Math.abs(s.lat) <= 85.051129 && s.speed >= 0 &&
+            s.direction >= 0 && s.direction <= 360);
+        const time = typeof data.validTimeUtc === 'string' ? data.validTimeUtc : '';
+        return stations.length ? {stations, unit, time} : null;
+    } catch {
+        // A damaged optional station entry must not prevent loading the wind field.
+        return null;
+    }
+}
+
+function stationInputFeature(station, zoom, scale) {
+    const {lon, lat, direction, speed} = station;
+    const origin = maplibregl.MercatorCoordinate.fromLngLat([lon, lat]);
+    const pixel = scale / (512 * 2 ** zoom);
+    // Geographic wind direction is the bearing FROM which the wind blows.
+    const angle = direction * Math.PI / 180;
+    const x = -Math.sin(angle), y = Math.cos(angle);
+    function point(along, across) {
+        const p = new maplibregl.MercatorCoordinate(origin.x + pixel * (along * x - across * y),
+            origin.y + pixel * (along * y + across * x));
+        return p.toLngLat().toArray();
+    }
+    const length = 24 + Math.min(36, 5 * Math.sqrt(speed));
+    const tip = point(length, 0);
+    const coordinates = speed === 0
+        ? [point(-6, -6), point(6, -6), point(6, 6), point(-6, 6), point(-6, -6)]
+        : [[lon, lat], tip, point(length - 9, 6), tip, point(length - 9, -6)];
+    return {type: 'Feature', properties: station, geometry: {type: 'LineString', coordinates}};
+}
+
+function setupStationInputs(map) {
+    const toggle = element('stationInputs');
+    const popup = new maplibregl.Popup({offset: 8});
+    const layers = ['station-input-halo', 'station-input-arrows'];
+    let current;
+    const empty = {type: 'FeatureCollection', features: []};
+    map.addSource('station-inputs', {type: 'geojson', tolerance: 0, data: empty});
+    for (const id of layers) {
+        map.addLayer({id, type: 'line', source: 'station-inputs',
+            layout: {'line-cap': 'round', 'line-join': 'round'},
+            paint: {'line-color': id === layers[0] ? '#ffffff' : '#cf007f'}});
+    }
+    function draw() {
+        const active = current && toggle.checked;
+        element('stationInputsOptions').disabled = !active;
+        const scale = Number(element('stationInputLength').value) / 100;
+        const features = active ? current.stations.map(s => stationInputFeature(s, map.getZoom(), scale)) : [];
+        return map.getSource('station-inputs').setData({type: 'FeatureCollection', features}, true);
+    }
+    bindPercent('stationInputOpacity', value => {
+        for (const id of layers) map.setPaintProperty(id, 'line-opacity', value);
+    });
+    bindPercent('stationInputThickness', value => {
+        map.setPaintProperty(layers[0], 'line-width', 4 * value + 3);
+        map.setPaintProperty(layers[1], 'line-width', 4 * value);
+    });
+    bindPercent('stationInputLength', draw);
+    map.on('zoomend', () => { if (current && toggle.checked) draw(); });
+    toggle.onchange = () => { popup.remove(); draw(); };
+    map.on('click', layers[0], event => {
+        if (!current || !toggle.checked) return;
+        if (map.getLayer('stations') &&
+            map.queryRenderedFeatures(event.point, {layers: ['stations', 'station-labels']}).length) return;
+        const p = event.features[0].properties;
+        const panel = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = p.id;
+        panel.append(title);
+        const time = current.time ? current.time.replace('T', ' ').replace(/Z$/, ' UTC') : 'Time unavailable';
+        const direction = p.speed === 0 ? 'Calm' : p.direction.toFixed(1) + '° from';
+        for (const line of [time, p.speed.toFixed(1) + ' ' + current.unit + ' · ' + direction,
+            'Measurement height ' + p.heightMeters.toFixed(1) + ' m AGL',
+            'Air temperature ' + p.temperatureC.toFixed(1) + ' °C',
+            'Cloud cover ' + p.cloudPercent.toFixed(1) + '%']) {
+            const row = document.createElement('div');
+            row.textContent = line;
+            panel.append(row);
+        }
+        popup.setLngLat(event.lngLat).setDOMContent(panel).addTo(map);
+    });
+    return inputs => {
+        popup.remove();
+        current = inputs;
+        element('stationInputResults').hidden = !current;
+        return draw();
+    };
 }
 
 function reportBasemapError(source, error) {
@@ -234,6 +332,7 @@ function restoreMapPreferences(bridge) {
     // Track explicit choices separately from controls temporarily forced by a run or station selection.
     for (const id of ['basemap', 'boundary', 'showDem', 'demOpacity', 'terrain', 'scale',
         'fire-active', 'fire-recent', 'fire-modis', 'fire-viirs', 'stations', 'vectors',
+        'stationInputOpacity', 'stationInputThickness', 'stationInputLength',
         'windOpacity', 'windThickness', 'windLength', 'spacing', 'particles', 'particleDensity',
         'particleSpeed', 'showLegend', 'model', 'modelOpacity', 'modelThickness', 'modelLength',
         'windRaster', 'windRasterOpacity', 'modelRaster', 'modelRasterOpacity']) {
@@ -524,7 +623,7 @@ function startMap() {
     new ResizeObserver(() => map.resize()).observe(element('map'));
     const popup = new maplibregl.Popup();
     const tracer = new WindTracer(element('flow'), map);
-    let field, filename, units, setModel;
+    let field, filename, units, setModel, setStationInputs;
     let updateRaster;
     const raster = element('windRaster');
     const results = element('simulationResults');
@@ -584,6 +683,7 @@ function startMap() {
         raster.disabled = true;
         updateRaster(null);
         setModel(null);
+        setStationInputs(null);
         currentLegend = null;
         displayLegend(null);
         legend.hidden = true;
@@ -614,11 +714,12 @@ function startMap() {
             raster.disabled = false;
             updateRaster(field);
             const modelReady = setModel(file, next.legend);
+            const inputsReady = setStationInputs(next.inputs);
             currentLegend = next.legend;
             showLegend.disabled = !displayLegend(currentLegend, units);
             showLegend.onchange();
             map.fire('windbounds', {bounds: field.bounds, preserveView});
-            await Promise.all([windReady, modelReady]);
+            await Promise.all([windReady, modelReady, inputsReady]);
             if (revision !== loadRevision) return;
             await new Promise(resolve => {
                 map.once('render', resolve);
@@ -684,6 +785,7 @@ function startMap() {
             });
         }
         map.on('click', 'wind-halo', event => {
+            if (map.queryRenderedFeatures(event.point, {layers: ['station-input-halo']}).length) return;
             const {properties} = event.features[0];
             const direction = properties.calm ? 'Calm' : properties.dir + '° from';
             popup.setLngLat(event.lngLat)
@@ -723,6 +825,7 @@ function startMap() {
             spacing.onchange({target: spacing});
             updateVectors();
             setupFireLayers(map, popup);
+            setStationInputs = setupStationInputs(map);
             setupBasemaps(map);
             statusText('');
         });

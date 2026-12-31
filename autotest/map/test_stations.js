@@ -170,3 +170,57 @@ test('selected stations wait for a plot choice and request the configured UTC in
     assert.equal(requests[1].get('recent'), '1440');
     assert.equal(requests[2].get('recent'), '1440');
 });
+
+test('station input arrows follow playback independently of live observations', () => {
+    const {MercatorCoordinate} = require('../../src/gui/map/maplibre/maplibre-gl.js');
+    const controls = {}, paint = {};
+    let click, data, panel;
+    const document = {
+        getElementById(id) { return controls[id] ??= {value: '100', checked: false, nextElementSibling: {}}; },
+        createElement() { return {children: [], append(child) { this.children.push(child.textContent); }}; }
+    };
+    class Popup {
+        remove() { panel = null; }
+        setLngLat() { return this; }
+        setDOMContent(node) { panel = node.children; return this; }
+        addTo() {}
+    }
+    const map = {
+        addSource() {}, addLayer() {}, getLayer() {}, getZoom: () => 10,
+        setPaintProperty(id, key, value) { paint[id + key] = value; },
+        getSource() { return {setData(d) { data = d.features; }}; },
+        on(type, layer, callback) { if (type === 'click') click = callback; }
+    };
+    const page = viewer(['windPreview'], {document, maplibregl: {MercatorCoordinate, Popup}});
+    const load = page.setupStationInputs(map);
+    const station = {id: 'Ridge', lon: -111, lat: 45, speed: 10, direction: 270,
+        heightMeters: 6.1, temperatureC: -4, cloudPercent: 20};
+    const inputs = {stations: [station], unit: 'mph', time: '2025-05-20T20:00:00Z'};
+    load(inputs);
+    assert.equal(data.length, 0);
+    assert.equal(controls.stationInputResults.hidden, false);
+    controls.stationInputs.checked = true;
+    controls.stationInputs.onchange();
+    const tip = () => data[0].geometry.coordinates[1];
+    const east = tip()[0] - station.lon;
+    assert.ok(east > 0 && Math.abs(tip()[1] - station.lat) < 1e-8);
+    controls.stationInputLength.value = '200';
+    controls.stationInputLength.oninput();
+    assert.ok(Math.abs(tip()[0] - station.lon - 2 * east) < 1e-8);
+    controls.stationInputOpacity.value = '50';
+    controls.stationInputOpacity.oninput();
+    assert.equal(paint['station-input-arrowsline-opacity'], 0.5);
+    click({features: data});
+    assert.deepEqual(panel, ['Ridge', '2025-05-20 20:00:00 UTC', '10.0 mph · 270.0° from',
+        'Measurement height 6.1 m AGL', 'Air temperature -4.0 °C', 'Cloud cover 20.0%']);
+    load({...inputs, stations: [{...station, direction: 0}]});
+    assert.equal(panel, null);
+    assert.ok(tip()[1] < station.lat);
+    load({...inputs, stations: [{...station, speed: 0}]});
+    const square = data[0].geometry.coordinates;
+    assert.deepEqual(square[0], square.at(-1));
+    load(null);
+    assert.equal(data.length, 0);
+    assert.equal(controls.stationInputResults.hidden, true);
+    assert.equal(controls.stations, undefined);
+});

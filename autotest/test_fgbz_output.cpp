@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include "OutputWriter.h"
+#include "wxStation.h"
 
 namespace
 {
@@ -15,7 +16,7 @@ struct WindArchive
 
     ~WindArchive() { VSIUnlink(path.c_str()); }
 
-    void write(bool timed)
+    void write(bool timed, std::vector<wxStation> *stations = nullptr)
     {
         GDALAllRegister();
         OGRSpatialReference utm;
@@ -44,9 +45,12 @@ struct WindArchive
             time_zone_ptr zone(new posix_time_zone("MST-07"));
             writer.setNinjaTime(local_date_time(boost::gregorian::date(2025, 12, 31),
                                               boost::posix_time::hours(18), zone, false));
-            writer.setWxModel("NOMADS-HRRR-CONUS-3-KM");
+            if(!stations) writer.setWxModel("NOMADS-HRRR-CONUS-3-KM");
         }
-        BOOST_REQUIRE(writer.write(path, "FlatGeoBufZip"));
+        if(stations)
+            BOOST_REQUIRE(writer.writeFlatGeoBufZip(path, stations));
+        else
+            BOOST_REQUIRE(writer.write(path, "FlatGeoBufZip"));
     }
 
     bool hasFile(const std::string &suffix) const
@@ -125,9 +129,60 @@ BOOST_AUTO_TEST_CASE(timed_vectors_and_legend)
         BOOST_REQUIRE_EQUAL(CPLCopyFile(fixture, path.c_str()), 0);
 }
 
+BOOST_AUTO_TEST_CASE(station_inputs)
+{
+    GDALAllRegister();
+    const char *dem = "/vsimem/station-dem.tif";
+    auto dataset = GDALCreate(GDALGetDriverByName("GTiff"), dem, 3, 2, 1, GDT_Byte, nullptr);
+    BOOST_REQUIRE(dataset);
+    OGRSpatialReference crs;
+    BOOST_REQUIRE_EQUAL(crs.importFromEPSG(32612), OGRERR_NONE);
+    GDALSetSpatialRef(dataset, &crs);
+    double transform[] = {500000, 100, 0, 5000200, 0, -100};
+    GDALSetGeoTransform(dataset, transform);
+    GDALClose(dataset);
+    std::vector<wxStation> stations(1);
+    auto &station = stations.front();
+    station.set_stationName("Ridge");
+    station.set_location_projected(500050, 5000050, dem);
+    VSIUnlink(dem);
+    using namespace boost::local_time;
+    time_zone_ptr zone(new posix_time_zone("MST-07"));
+    for(int hour : {17, 18})
+    {
+        local_date_time time(boost::gregorian::date(2025, 12, 31), boost::posix_time::hours(hour), zone, false);
+        station.set_datetime(time.utc_time());
+        station.set_localDateTime(time);
+        station.set_currentTimeStep(time);
+        station.set_speed(hour, velocityUnits::milesPerHour);
+        station.set_direction(270);
+        station.set_temperature(-4, temperatureUnits::C);
+        station.set_cloudCover(25, coverUnits::percent);
+        station.set_height(10, lengthUnits::meters);
+    }
+    write(true, &stations);
+    CPLJSONDocument data;
+    BOOST_REQUIRE(data.Load(prefix + "_stations.json"));
+    const auto root = data.GetRoot();
+    BOOST_CHECK_EQUAL(root.GetString("validTimeUtc"), "2026-01-01T01:00:00Z");
+    BOOST_CHECK_EQUAL(root.GetString("units"), "mph");
+    const auto rows = root.GetArray("stations");
+    BOOST_REQUIRE_EQUAL(rows.Size(), 1);
+    const auto row = rows[0];
+    BOOST_CHECK_EQUAL(row.GetString("id"), "Ridge");
+    BOOST_CHECK_SMALL(row.GetDouble("lon") + 111.0, 0.01);
+    BOOST_CHECK_SMALL(row.GetDouble("lat") - 45.1535, 0.01);
+    BOOST_CHECK_CLOSE(row.GetDouble("speed"), 18.0, 0.001);
+    BOOST_CHECK_EQUAL(row.GetDouble("direction"), 270);
+    BOOST_CHECK_EQUAL(row.GetDouble("heightMeters"), 10);
+    BOOST_CHECK_CLOSE(row.GetDouble("temperatureC"), -4.0, 0.001);
+    BOOST_CHECK_EQUAL(row.GetDouble("cloudPercent"), 25);
+}
+
 BOOST_AUTO_TEST_CASE(untimed_output)
 {
     write(false);
+    BOOST_CHECK(!hasFile("_stations.json"));
     CPLJSONDocument legend;
     BOOST_REQUIRE(legend.Load(prefix + "_legend.json"));
     BOOST_CHECK(!legend.GetRoot()["validTimeUtc"].IsValid());

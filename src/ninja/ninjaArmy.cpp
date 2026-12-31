@@ -3017,7 +3017,8 @@ void ninjaArmy::writeConsistentColorScaleOutputs()
 
             output.setSplitVals(finalSpeedSplitVals, static_cast<unsigned short>(numSplits));
 
-            output.write(ninjas[i]->input.fgbzFile, "FlatGeoBufZip");
+            auto *stations = ninjas[i]->input.initializationMethod == WindNinjaInputs::pointInitializationFlag ? &ninjas[i]->input.stations : nullptr;
+            output.writeFlatGeoBufZip(ninjas[i]->input.fgbzFile, stations);
 
             delete angTempGrid;
             angTempGrid = nullptr;
