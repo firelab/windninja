@@ -168,23 +168,9 @@ void MainWindow::updateProgressMessage(const QString message)
 
 void MainWindow::updateProgressValue(int run, int progress)
 {
-    // Queued solver notifications may arrive after finishedSolve clears the batch.
-    if (run < 0 || static_cast<size_t>(run) >= runProgress.size())
-        return;
-    if (progress < runProgress[run])
-        return;
-    runProgress[run] = progress;
-
-    // update the total progress value
-    // calculate the total progress from scratch each time, summing up the progress from each run
-    totalProgress = 0;  // Initialize the progress bar each time
-    for(unsigned int i = 0; i < runProgress.size(); i++)
-    {
-        totalProgress = totalProgress + runProgress[i];
-    }
-
-    // update the progress bar
-    progressDialog->setValue(totalProgress);
+    const int value = solveProgress.update(run, progress);
+    if(value >= 0)
+        progressDialog->setValue(value);
 }
 
 static void comMessageHandler(const char *pszMessage, void *pUser)
@@ -282,7 +268,8 @@ static void comMessageHandler(const char *pszMessage, void *pUser)
     }
     else
     {
-        emit self->updateProgressMessageSignal(QString::fromStdString(msg));
+        if(endPos == std::string::npos)
+            emit self->updateProgressMessageSignal(QString::fromStdString(msg));
         emit self->writeToConsoleSignal(QString::fromStdString(msg));
     }
 }
@@ -499,15 +486,17 @@ void MainWindow::outputDirectoryOpenButtonClicked()
 
 void MainWindow::solveButtonClicked()
 {
+    // Cancel hides the dialog before the worker has necessarily stopped.
+    if(futureWatcher)
+        return;
+
     AppState& state = AppState::instance();
 
     if (state.isPointInitializationValid && !pointInitializationInput->prepareStations())
         return;
 
-    maxProgress = 100;
-    //progressDialog = new QProgressDialog("Initializing Runs...", "Cancel", 0, maxProgress, ui->centralwidget);
     progressDialog = new QProgressDialog(ui->centralwidget);
-    progressDialog->setRange(0, maxProgress);
+    progressDialog->setRange(0, 100);
     progressDialog->setValue(0);
     progressDialog->setLabelText("Initializing Runs...");
     progressDialog->setCancelButtonText("Cancel");
@@ -643,7 +632,6 @@ void MainWindow::solveButtonClicked()
 
     if(ninjaErr != NINJA_SUCCESS)
     {
-        progressDialog->setValue(maxProgress);
         progressDialog->setCancelButtonText("Close");
 
         // do cleanup before the return, similar to finishedSolve()
@@ -657,38 +645,24 @@ void MainWindow::solveButtonClicked()
             printf("NinjaDestroyRuns: ninjaErr = %d\n", ninjaErr);
         }
 
-        // clear the progress values for the next set of runs
-        //runProgress.clear();
-
-        //futureWatcher->deleteLater();
-
         return;
     }
 
     writeToConsole(QString::number( numNinjas ) + " runs initialized. Starting solver...");
 
-    maxProgress = numNinjas*100;
-
-    progressDialog->setRange(0, maxProgress);
     progressDialog->setValue(0);
     progressDialog->setLabelText("Solving...");
 
     progressDialog->setCancelButtonText("Cancel");
     connect( progressDialog, SIGNAL( canceled() ), this, SLOT( cancelSolve() ) );
 
-    // initialize the progress values for the current set of runs
-    totalProgress = 0;
-    for(unsigned int i = 0; i < numNinjas; i++)
-    {
-        runProgress.push_back(0);
-    }
+    solveProgress.reset(numNinjas);
 
     futureWatcher = new QFutureWatcher<int>(this);
 
     bool retVal = prepareArmy(ninjaArmy, numNinjas, initializationMethod);
     if( retVal == false )
     {
-        progressDialog->setValue(maxProgress);
         progressDialog->setCancelButtonText("Close");
 
         // do cleanup before the return, similar to finishedSolve()
@@ -703,9 +677,10 @@ void MainWindow::solveButtonClicked()
         }
 
         // clear the progress values for the next set of runs
-        runProgress.clear();
+        solveProgress.reset();
 
         futureWatcher->deleteLater();
+        futureWatcher = nullptr;
 
         return;
     }
@@ -1233,6 +1208,7 @@ void MainWindow::finishedSolve()
 {
     // get the return value of the QtConcurrent::run() function
     int result = futureWatcher->future().result();
+    solveProgress.reset();
 
     disconnect(progressDialog, SIGNAL(canceled()), this, SLOT(cancelSolve()));
     if (result == 1 && !progressDialog->wasCanceled())
@@ -1241,8 +1217,8 @@ void MainWindow::finishedSolve()
         if (ui->mapVisualizationCheckBox->isChecked())
             plotOutputs();
         progressDialog->setLabelText(tr("Simulation complete."));
+        progressDialog->setValue(100);
     }
-    progressDialog->setValue(maxProgress);
     progressDialog->setCancelButtonText(tr("Close"));
 
     ui->outputDirectoryOpenButton->setDisabled(false);
@@ -1255,10 +1231,8 @@ void MainWindow::finishedSolve()
         printf("NinjaDestroyRuns: ninjaErr = %d\n", ninjaErr);
     }
 
-    // clear the progress values for the next set of runs
-    runProgress.clear();
-
     futureWatcher->deleteLater();
+    futureWatcher = nullptr;
 }
 
 void MainWindow::plotOutputs()

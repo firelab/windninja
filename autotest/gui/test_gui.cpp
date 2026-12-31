@@ -1,3 +1,4 @@
+#include "solveProgress.h"
 #include "appState.h"
 #include "surfaceInput.h"
 #include "demFootprint.h"
@@ -50,6 +51,20 @@ private slots:
     ui.timeZoneComboBox->clear();
     ui.timeZoneComboBox->addItems({"America/Denver", "UTC"});
     state.isSurfaceInputValid = true;
+  }
+
+  void solveProgress()
+  {
+      SolveProgress progress;
+      progress.reset(1);
+      QCOMPARE(progress.update(0, 100), 99);
+      progress.reset(2);
+      QCOMPARE(progress.update(0, 150), 50);
+      QCOMPARE(progress.update(0, 90), -1);
+      QCOMPARE(progress.update(1, 99), 99);
+      QCOMPARE(progress.update(1, 100), 99);
+      progress.reset();
+      QCOMPARE(progress.update(0, 100), -1);
   }
 
   void surfaceDownload() {
