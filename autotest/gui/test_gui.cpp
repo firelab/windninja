@@ -1,4 +1,5 @@
 #include "appState.h"
+#include "surfaceInput.h"
 #include "demFootprint.h"
 #include "mapBridge.h"
 #include "pointInitializationInput.h"
@@ -6,6 +7,8 @@
 #include <QWebChannel>
 #include <QWebEngineView>
 #include <QtTest>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <cpl_vsi.h>
 #include <ogrsf_frmts.h>
 
@@ -47,6 +50,100 @@ private slots:
     ui.timeZoneComboBox->clear();
     ui.timeZoneComboBox->addItems({"America/Denver", "UTC"});
     state.isSurfaceInputValid = true;
+  }
+
+  void surfaceDownload() {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto destination = dir.filePath("chosen.tif");
+    auto release = std::make_shared<QSemaphore>();
+    auto started = std::make_shared<QSemaphore>();
+    auto paths = std::make_shared<QStringList>();
+    SurfaceInput surface(&ui, &bridge, nullptr,
+        [release, started, paths](QVector<double>, std::string, const QString &path) {
+          paths->append(path);
+          const bool first = paths->size() == 1;
+          started->release();
+          if (first) {
+            release->tryAcquire(1, 5000);
+            return QString("Discarded error");
+          }
+          return QFile::copy(qEnvironmentVariable("WINDNINJA_DATA") + "/hi.tif", path)
+                     ? QString() : QString("Cannot copy fixture");
+        });
+    ui.elevationFileTypeComboBox->setCurrentIndex(1);
+    ui.boundingBoxNorthLineEdit->setText("47");
+    ui.boundingBoxSouthLineEdit->setText("46");
+    ui.boundingBoxWestLineEdit->setText("-114");
+    ui.boundingBoxEastLineEdit->setText("-113");
+
+    QTimer timer;
+    bool cancel = true;
+    bool replace = false;
+    int prompts = 0;
+    bool responsive = false;
+    auto *pool = QThreadPool::globalInstance();
+    const int previousLimit = pool->maxThreadCount();
+    pool->setMaxThreadCount(2);
+    const auto restore = qScopeGuard([&] { pool->setMaxThreadCount(previousLimit); });
+    connect(&timer, &QTimer::timeout, &surface, [&] {
+      auto *modal = QApplication::activeModalWidget();
+      if (auto *dialog = qobject_cast<QFileDialog *>(modal)) {
+        if (!started->tryAcquire())
+          return;
+        if (cancel) {
+          dialog->reject();
+          return;
+        }
+        auto *edit = dialog->findChild<QLineEdit *>("fileNameEdit");
+        QVERIFY(edit);
+        edit->setText(destination);
+        QMetaObject::invokeMethod(dialog, "accept");
+      } else if (auto *box = qobject_cast<QMessageBox *>(modal)) {
+        ++prompts;
+        QCOMPARE(box->windowTitle(), QString("Replace file"));
+        if (replace) {
+          // Hold the only worker until the GUI processes the next event.
+          pool->setMaxThreadCount(1);
+          pool->start([release] { release->tryAcquire(1, 5000); });
+          QTimer::singleShot(0, &surface, [&] {
+            auto *progress = window.findChild<QProgressDialog *>();
+            responsive = progress && progress->isVisible() &&
+                         progress->labelText() == "Saving DEM file..." &&
+                         QFileInfo(destination).size() == 4;
+            release->release();
+          });
+        }
+        box->button(replace ? QMessageBox::Yes : QMessageBox::No)->click();
+      }
+    });
+    timer.start(10);
+    ui.surfaceInputDownloadButton->click();
+    QVERIFY(ui.surfaceInputDownloadButton->isEnabled());
+    cancel = false;
+    ui.surfaceInputDownloadButton->click();
+    // Create the destination after Save As closes, before processing completion.
+    QFile other(destination);
+    QVERIFY(other.open(QIODevice::NewOnly | QIODevice::WriteOnly));
+    QCOMPARE(other.write("keep"), 4);
+    other.close();
+    release->release();
+    QTRY_VERIFY(ui.surfaceInputDownloadButton->isEnabled());
+    QCOMPARE(prompts, 1);
+    QVERIFY(other.open(QIODevice::ReadOnly));
+    QCOMPARE(other.readAll(), QByteArray("keep"));
+    other.close();
+
+    replace = true;
+    ui.surfaceInputDownloadButton->click();
+    QTRY_VERIFY(ui.surfaceInputDownloadButton->isEnabled());
+    QCOMPARE(prompts, 2);
+    QVERIFY(responsive);
+    QCOMPARE(ui.elevationInputFileLineEdit->property("fullpath").toString(), destination);
+    QCOMPARE(paths->size(), 3);
+    for (const auto &path : *paths)
+      QTRY_VERIFY(!QFileInfo(path).dir().exists());
   }
 
   void mapPreferences() {
