@@ -209,12 +209,23 @@ function createRunPicker(load) {
         button.setAttribute('aria-expanded', 'false');
     }
 
+    function renderLabel(target, label) {
+        const local = /^\d{2}-\d{2}-\d{4} \d{2}:\d{2} .+?(?= \(.* UTC\)$)/m.exec(label);
+        if (!local) {
+            target.textContent = label;
+            return;
+        }
+        const time = document.createElement('strong');
+        time.textContent = local[0];
+        target.replaceChildren(label.slice(0, local.index), time, label.slice(local.index + local[0].length));
+    }
+
     function update(loading) {
         previous.disabled = loading || index <= 0;
         next.disabled = loading || index < 0 || index === runs.length - 1;
         button.disabled = loading || runs.length < 2;
         const label = list.children[index]?.textContent || 'Select a timestep';
-        element('runName').textContent = label;
+        renderLabel(element('runName'), label);
         button.title = label;
         button.setAttribute('aria-label', 'Simulation run · ' + label);
     }
@@ -326,8 +337,8 @@ function createRunPicker(load) {
         for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
         names.forEach((name, i) => {
             // The same filename can occur in multiple output directories.
-            list.children[i].textContent = counts.get(name) > 1
-                ? labels[i] + '\n' + decodeURI(runs[i].url) : name;
+            renderLabel(list.children[i], counts.get(name) > 1
+                ? labels[i] + '\n' + decodeURI(runs[i].url) : name);
         });
         update(button.disabled);
     }

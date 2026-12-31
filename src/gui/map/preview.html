@@ -77,7 +77,6 @@
     #playRuns[aria-pressed="false"] .pauseIcon, #playRuns[aria-pressed="true"] .playIcon { display: none; }
     #runBar > #run { display: flex; flex: 1; min-width: 0; height: auto; min-height: 30px; padding: 4px 8px; gap: 6px; font-size: 13px; }
     #runName { flex: 1; white-space: pre-line; overflow-wrap: anywhere; text-align: left; line-height: 1.4; }
-    #runName::first-line { font-weight: 600; }
     #run::after { content: '▴'; }
     #runBar[data-single="true"] > button:not(#run), #runBar[data-single="true"] #run::after { display: none; }
     #runBar[data-single="true"] #run { opacity: 1; cursor: default; border: none; background: transparent; }
@@ -87,7 +86,7 @@
                background: var(--panel); padding: 4px; border-radius: 6px; box-shadow: 0 2px 12px #14384438; }
     #runList button { display: block; width: 100%; border: none; text-align: left;
                       font-size: 13px; padding: 8px; white-space: pre-line; overflow-wrap: anywhere; }
-    #runList button[aria-current="true"] { background: var(--selected); font-weight: 600;
+    #runList button[aria-current="true"] { background: var(--selected);
                                             box-shadow: inset 3px 0 var(--accent); }
     #runList button:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
     #runBar:not([hidden]) ~ #legend { bottom: 108px; max-height: calc(50% - 40px); }

@@ -111,8 +111,8 @@ QStringList MapBridge::updateRunLabels()
         if(utc.isValid())
         {
             const QDateTime local = utc.toTimeZone(timeZone);
-            lines.append(local.toString("yyyy-MM-dd HH:mm t") +
-                         utc.toString(" (yyyy-MM-dd HH:mm 'UTC')"));
+            lines.append(local.toString("MM-dd-yyyy HH:mm t") +
+                         utc.toString(" (MM-dd-yyyy HH:mm 'UTC')"));
         }
         const QString label = lines.join('\n');
         run["label"] = label;

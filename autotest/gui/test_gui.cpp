@@ -165,7 +165,7 @@ private slots:
           map.loadPreviousRuns(QStringList{domain, point} + selection);
           const auto batch = ready.takeFirst().first().toList();
           QCOMPARE(batch.size(), 3);
-          QVERIFY(batch[0].toMap()["label"].toString().startsWith("Point\n2025-11-02 07:00"));
+          QVERIFY(batch[0].toMap()["label"].toString().startsWith("Point\n11-02-2025 07:00"));
           QVERIFY(!batch[0].toMap().contains("modelUrl"));
           QCOMPARE(batch[1].toMap()["url"].toUrl(), QUrl::fromLocalFile(wind));
           QCOMPARE(batch[1].toMap()["modelUrl"].toUrl(), QUrl::fromLocalFile(raw));
@@ -190,7 +190,7 @@ private slots:
       const auto batch = ready.takeFirst().first().toList();
       QCOMPARE(batch.size(), domains.size());
       for(int i = 0; i < domains.size(); ++i)
-          QVERIFY(batch[i].toMap()["label"].toString().startsWith("Domain average\n" + domains[i].chopped(5) + "\n2025-11-02 07:00"));
+          QVERIFY(batch[i].toMap()["label"].toString().startsWith("Domain average\n" + domains[i].chopped(5) + "\n11-02-2025 07:00"));
       const auto distant = dir.filePath("distant_11-02-2025_0100_100m.fgbz");
       archive(distant, weather, -105);
       map.loadPreviousRuns({distant});
@@ -225,9 +225,9 @@ private slots:
     const auto second = batch.last().toMap();
     QVERIFY(second["modelUrl"].toString().endsWith("late.fgbz"));
     for (const auto &item : batch)
-      QVERIFY(item.toMap()["label"].toString().startsWith("HRRR\n2025-11-02 01:00"));
-    QVERIFY(first["label"].toString().endsWith("(2025-11-02 07:00 UTC)"));
-    QVERIFY(second["label"].toString().endsWith("(2025-11-02 08:00 UTC)"));
+      QVERIFY(item.toMap()["label"].toString().startsWith("HRRR\n11-02-2025 01:00"));
+    QVERIFY(first["label"].toString().endsWith("(11-02-2025 07:00 UTC)"));
+    QVERIFY(second["label"].toString().endsWith("(11-02-2025 08:00 UTC)"));
 
     QSignalSpy zoneChanges(&map, &MapBridge::timeZoneChanged);
     QCOMPARE(map.property("timeZoneId").toString(), QString("America/Denver"));
@@ -240,7 +240,7 @@ private slots:
     QCOMPARE(labels.size(), 1);
     const auto updated = labels.first().first().toStringList();
     QCOMPARE(updated.size(), 2);
-    QVERIFY(updated.first().startsWith("HRRR\n2025-11-02 07:00"));
+    QVERIFY(updated.first().startsWith("HRRR\n11-02-2025 07:00"));
     QVERIFY(runs.isEmpty());
     map.ready();
     QCOMPARE(runs.size(), 1);
@@ -269,6 +269,18 @@ private slots:
     html += R"JS(<script>
       function setupMapInputs() {}
       const picker = createRunPicker(run => {
+        const labels = document.querySelectorAll('#runName, #runList button');
+        for (const label of labels) {
+          const time = label.querySelector('strong');
+          const stamp = label.textContent.split('\n').pop();
+          const utcStart = stamp.lastIndexOf(' (');
+          if (!time || utcStart < 0 || !stamp.startsWith('11-02-2025 01:00 ') ||
+              time.textContent !== stamp.slice(0, utcStart) ||
+              getComputedStyle(label).fontWeight !== '400') {
+            document.title = 'Incorrect timestep emphasis';
+            return;
+          }
+        }
         element('counts').textContent = '12,345 cells';
         const height = element('map').clientHeight;
         statusText('Reading ' + 'long_station_run_'.repeat(8));
