@@ -15,8 +15,10 @@ function startup(preferences) {
         type: 'select-one', options: [{value: 'streets'}, {value: 'none'}], value: 'streets'
     });
     Object.assign(document.getElementById('windOpacity'), {type: 'range', min: 0, max: 100, value: 94});
-    for (const id of ['particleSpeed', 'particleDensity'])
+    for (const id of ['particleSpeed', 'particleDensity', 'modelParticleSpeed', 'modelParticleDensity'])
         Object.assign(document.getElementById(id), {type: 'range', min: 25, max: 300, value: 100});
+    for (const id of ['particleThickness', 'modelParticleThickness'])
+        Object.assign(document.getElementById(id), {type: 'range', min: 50, max: 300, value: 100});
     for (const id of ['windRasterOpacity', 'modelRasterOpacity'])
         Object.assign(document.getElementById(id), {type: 'range', min: 0, max: 100, value: 65});
     document.getElementById('map').clientWidth = 900;
@@ -46,7 +48,19 @@ test('only explicit choices survive restart', () => {
     controls.particleDensity.input();
     controls.particleSpeed.value = '75';
     controls.particleSpeed.input();
+    controls.modelParticles.checked = true;
+    controls.modelParticles.change();
+    controls.modelParticleSpeed.value = '125';
+    controls.modelParticleSpeed.input();
+    controls.particleThickness.value = '75';
+    controls.particleThickness.input();
+    controls.modelParticleThickness.value = '200';
+    controls.modelParticleThickness.input();
     const next = startup(bridge.saved);
+    assert.equal(next.controls.particleThickness.value, 75);
+    assert.equal(next.controls.modelParticleThickness.value, 200);
+    assert.equal(next.controls.modelParticles.checked, true);
+    assert.equal(next.controls.modelParticleSpeed.value, 125);
     assert.equal(next.controls.particleDensity.value, 150);
     assert.equal(next.controls.particleSpeed.value, 75);
     assert.equal(next.controls.basemap.value, 'none');

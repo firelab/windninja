@@ -75,6 +75,7 @@ class WindTracer {
     constructor(canvas, map) {
         this.density = 1;
         this.speed = 1;
+        this.thickness = 1;
         this.canvas = canvas;
         this.map = map;
         this.ctx = canvas.getContext('2d');
@@ -167,10 +168,10 @@ class WindTracer {
             p.life -= dt;
         }
         ctx.lineCap = 'round';
-        ctx.lineWidth = 2.7;
+        ctx.lineWidth = 2.7 * this.thickness;
         ctx.strokeStyle = '#142d3c9c';
         for (const path of paths.values()) ctx.stroke(path);
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.5 * this.thickness;
         for (const [color, path] of paths) {
             ctx.strokeStyle = color;
             ctx.stroke(path);

@@ -66,7 +66,7 @@
     .display-options:disabled label { color: var(--disabled-ink); }
     .display-options:disabled input { cursor: default; opacity: 0.55; }
     #clearWind { width: 100%; margin-top: 8px; }
-    #modelStatus, #windRasterStatus, #modelRasterStatus { color: var(--muted); font-size: 12px; }
+    #modelFlowStatus, #modelStatus, #windRasterStatus, #modelRasterStatus { color: var(--muted); font-size: 12px; }
     #basemap { width: 100%; }
     #extents button { display: grid; place-items: center; color: var(--ink); }
     #extents button:disabled { opacity: 0.38; }
@@ -102,7 +102,7 @@
                        box-shadow: 0 0 0 1px #ffffffda, 0 1px 4px #0005; }
     .domain-handle { width: 13px; height: 13px; border: 2px solid #0075bb;
                      background: white; border-radius: 50%; cursor: move; }
-    #flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #flow, #modelFlow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     [hidden] { display: none; }
     #legend { position: absolute; left: 12px; bottom: 28px; z-index: 1; width: min(144px, 43%);
               max-height: 55%; overflow: auto; background: var(--panel); border-radius: 7px;
@@ -253,6 +253,10 @@
                             <input id="particleSpeed" type="range" min="25" max="300" step="25" value="100" aria-label="Particle flow speed">
                             <output for="particleSpeed">100%</output>
                         </label>
+                        <label class="slider">Thickness
+                            <input id="particleThickness" type="range" min="50" max="300" step="25" value="100" aria-label="Particle flow thickness">
+                            <output for="particleThickness">100%</output>
+                        </label>
                     </fieldset>
                     <div class="display-row">
                         <label><input id="windRaster" type="checkbox" disabled>Wind speed raster</label>
@@ -308,6 +312,25 @@
                         </label>
                     </fieldset>
                     <div class="display-row">
+                        <label><input id="modelParticles" type="checkbox" disabled>Particle flow</label>
+                        <button aria-controls="modelParticlesOptions" aria-expanded="false" aria-label="Weather model particle flow settings"></button>
+                    </div>
+                    <fieldset class="display-options" id="modelParticlesOptions" aria-label="Weather model particle flow settings" disabled hidden>
+                        <label class="slider">Density
+                            <input id="modelParticleDensity" type="range" min="25" max="300" step="25" value="100" aria-label="Weather model particle flow density">
+                            <output for="modelParticleDensity">100%</output>
+                        </label>
+                        <label class="slider">Speed
+                            <input id="modelParticleSpeed" type="range" min="25" max="300" step="25" value="100" aria-label="Weather model particle flow speed">
+                            <output for="modelParticleSpeed">100%</output>
+                        </label>
+                        <label class="slider">Thickness
+                            <input id="modelParticleThickness" type="range" min="50" max="300" step="25" value="150" aria-label="Weather model particle flow thickness">
+                            <output for="modelParticleThickness">150%</output>
+                        </label>
+                    </fieldset>
+                    <div id="modelFlowStatus" role="status"></div>
+                    <div class="display-row">
                         <label><input id="modelRaster" type="checkbox" disabled>Wind speed raster</label>
                         <button aria-controls="modelRasterOptions" aria-expanded="false" aria-label="Model speed raster settings"></button>
                     </div>
@@ -326,6 +349,7 @@
         </div>
     </aside>
     <div id="drawHint" hidden>Drag across the map to select the download area</div>
+    <canvas id="modelFlow" hidden></canvas>
     <canvas id="flow" hidden></canvas>
     <aside id="legend" hidden aria-label="Wind speed legend">
         <img id="speedKey" alt="Wind speed">

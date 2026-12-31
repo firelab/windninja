@@ -102,9 +102,15 @@ test('weather model controls follow the selected run and hide on clear or load f
         addSource() {}, addLayer() {}, on() {}, setPaintProperty() {}, setLayoutProperty() {},
         getLayer() {}, getSource() { return {setData() {}}; }
     };
-    const setModel = page.setupModelWinds(map, {remove() {}});
+    const tracer = {
+        setField(field) {
+            this.field = field;
+            return Boolean(field);
+        }
+    };
+    const setModel = page.setupModelWinds(map, {remove() {}}, tracer);
     const paired = {modelUrl: 'model.fgbz'};
-    const legend = {rows: [{high: 10}]};
+    const legend = {rows: [{high: 10, color: '#00ff00'}]};
     setModel({}, legend);
     assert.ok(ui.modelResults.hidden);
     setModel(paired, legend);
@@ -115,7 +121,32 @@ test('weather model controls follow the selected run and hide on clear or load f
     setModel(paired, legend);
     assert.equal(ui.modelResults.hidden, false);
     assert.ok(!ui.model.disabled && !ui.modelRaster.disabled);
+    page.readRunArchive = async url => url;
+    page.readWindFile = async url => ({field: {
+        url, features: [{properties: {speed: 5}}], vectorData() {}
+    }});
+    ui.modelParticles.checked = true;
+    await ui.modelParticles.onchange();
+    assert.equal(tracer.field.url, paired.modelUrl);
+    assert.equal(tracer.field.features[0].properties.color, '#00ff00');
+    assert.ok(!ui.model.checked && !ui.modelRaster.checked);
+    assert.equal(ui.modelParticlesOptions.disabled, false);
+    assert.equal(ui.modelFlowStatus.textContent, '');
+    ui.modelParticleThickness.value = '175';
+    ui.modelParticleThickness.oninput();
+    assert.equal(tracer.thickness, 1.75);
+    await setModel({modelUrl: 'next.fgbz'}, legend);
+    assert.equal(tracer.field.url, 'next.fgbz');
     setModel(paired, {recorded: true, rows: legend.rows});
+    assert.equal(tracer.field, undefined);
+    assert.ok(ui.modelParticles.disabled);
+    await setModel(paired, legend);
+    assert.equal(tracer.field.url, paired.modelUrl);
+    ui.modelParticles.checked = false;
+    await ui.modelParticles.onchange();
+    assert.equal(tracer.field, undefined);
+    assert.ok(ui.modelParticlesOptions.disabled);
+    setModel(null);
     assert.ok(ui.modelResults.hidden);
     page.readRunArchive = async () => { throw new Error('Missing archive'); };
     setModel(paired, legend);
