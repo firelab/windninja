@@ -142,3 +142,30 @@ test('same-time point runs stay distinguishable when changing time zones', () =>
     assert.match(ui.runName.textContent, /a\/ridge/);
     assert.match(ui.runList.children[1].textContent, /b\/ridge/);
 });
+
+test('speed rasters avoid square power-of-two canvas textures without blending cells', () => {
+    const document = {
+        createElement() {
+            return {
+                getContext() { return this; },
+                putImageData(image) { this.image = image; },
+                drawImage(...args) { this.draw = args; }
+            };
+        }
+    };
+    class ImageData {
+        constructor(data) { this.data = data; }
+    }
+    const {speedRasterCanvas} = viewer(['windPreview'], {document, ImageData});
+    const pixels = new Uint8ClampedArray(4 * 4 * 4);
+    const canvas = speedRasterCanvas(4, 4, pixels);
+    assert.equal(canvas.width, 8);
+    assert.equal(canvas.height, 4);
+    assert.equal(canvas.imageSmoothingEnabled, false);
+    assert.equal(canvas.draw[0].image.data, pixels);
+    assert.deepEqual(canvas.draw.slice(1), [0, 0, 8, 4]);
+    for (const [width, height] of [[3, 3], [4, 8], [66, 61]]) {
+        const data = new Uint8ClampedArray(width * height * 4);
+        assert.equal(speedRasterCanvas(width, height, data).image.data, data);
+    }
+});

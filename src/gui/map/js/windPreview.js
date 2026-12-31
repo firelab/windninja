@@ -501,6 +501,24 @@ function bindPercent(id, apply) {
     input.oninput();
 }
 
+function speedRasterCanvas(width, height, pixels) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0);
+
+    // MapLibre requests missing mipmaps for square power-of-two canvas textures.
+    // Double each column without interpolation, keeping the same geographic bounds.
+    if (width !== height || !Number.isInteger(Math.log2(width))) return canvas;
+    const expanded = document.createElement('canvas');
+    expanded.width = width * 2;
+    expanded.height = height;
+    const context = expanded.getContext('2d');
+    context.imageSmoothingEnabled = false;
+    context.drawImage(canvas, 0, 0, expanded.width, height);
+    return expanded;
+}
+
 function setupSpeedRaster(map, id) {
     const toggle = element(id);
     const opacity = element(id + 'Opacity');
@@ -525,10 +543,7 @@ function setupSpeedRaster(map, id) {
         if (!enabled || !field) return;
         try {
             const {width, height, pixels, coordinates} = field.speedRaster();
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            canvas.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0);
+            const canvas = speedRasterCanvas(width, height, pixels);
             map.addSource(id, {type: 'canvas', canvas, animate: false, coordinates});
             const before = id === 'modelRaster' && map.getLayer('windRaster') ? 'windRaster' : 'wind-halo';
             map.addLayer({id, type: 'raster', source: id, paint: {
