@@ -23,6 +23,7 @@ find_package(Qt6 REQUIRED COMPONENTS
 
 set(PROJECT_SOURCES
         main.cpp
+        comboPopupFilter.h
         mainWindow.cpp
         mainWindow.h
         mainWindow.ui

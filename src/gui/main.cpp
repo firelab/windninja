@@ -27,6 +27,7 @@
  *
  *****************************************************************************/
 
+#include "comboPopupFilter.h"
 #include "mainWindow.h"
 #include "windninja.h"
 #include <QApplication>
@@ -49,6 +50,8 @@ int main(int argc, char *argv[])
     qrcScheme.setFlags(QWebEngineUrlScheme::LocalScheme | QWebEngineUrlScheme::LocalAccessAllowed);
     QWebEngineUrlScheme::registerScheme(qrcScheme);
     QApplication app(argc, argv);
+    ComboPopupFilter comboPopupFilter;
+    app.installEventFilter(&comboPopupFilter);
 
     // Initialize as a GUI run
     char ** options = NULL;
