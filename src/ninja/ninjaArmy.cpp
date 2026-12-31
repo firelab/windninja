@@ -517,7 +517,7 @@ bool ninjaArmy::startRuns(int numProcessors)
 
             //start the run
             if(!ninjas[0]->simulate_wind())
-               printf("Return of false from simulate_wind()\n");
+                throw std::runtime_error("Simulation failed.");
 #ifdef NINJAFOAM
             //if it's a ninjafoam run and diurnal is turned on, link the ninjafoam with
             //a ninja run to add diurnal flow after the cfd solution is computed
@@ -551,9 +551,8 @@ bool ninjaArmy::startRuns(int numProcessors)
                     diurnal_ninja->input.foamWxTimeList = ninjas[0]->init->getTimeList(ninjas[0]->input.ninjaTimeZone);
                     diurnal_ninja->input.foamWxForecastIdentifier = ninjas[0]->init->getForecastIdentifier();
                 }
-                if(!diurnal_ninja->simulate_wind()){
-                    printf("Return of false from simulate_wind()\n");
-                }
+                if(!diurnal_ninja->simulate_wind())
+                    throw std::runtime_error("Diurnal simulation failed.");
                 //set output path on original ninja for the GUI
                 ninjas[0]->input.outputPath = diurnal_ninja->input.outputPath;
 

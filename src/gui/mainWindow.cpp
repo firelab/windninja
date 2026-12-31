@@ -187,27 +187,17 @@ static void comMessageHandler(const char *pszMessage, void *pUser)
         msg = msg.substr(0, msg.size()-1);
     }
 
-    int runNumber = -1;
-    sscanf(msg.c_str(), "Run %d", &runNumber);
-
     size_t pos;
     size_t startPos;
-    size_t endPos;
     std::string clipStr;
 
-    int runProgress;
-    endPos = msg.find("% complete");
-    if( endPos != msg.npos )
+    if(msg.find("% complete") != std::string::npos)
     {
-        clipStr = msg.substr(0, endPos);
-        //std::cout << "clipStr = \"" << clipStr << "\"" << std::endl;
-        pos = clipStr.rfind(": ");
-        startPos = pos+2;
-        clipStr = clipStr.substr(startPos);
-        //std::cout << "clipStr = \"" << clipStr << "\"" << std::endl;
-        runProgress = atoi(clipStr.c_str());
-
-        emit self->updateProgressValueSignal(runNumber, runProgress);
+        const QString message = QString::fromStdString(msg);
+        if(const auto estimate = SolveProgress::parse(message))
+            emit self->updateProgressValueSignal(estimate->run, estimate->percent);
+        emit self->writeToConsoleSignal(message);
+        return;
     }
 
 //"Run 1 ERROR: Multiple runs were requested with the same input parameters."
@@ -268,8 +258,7 @@ static void comMessageHandler(const char *pszMessage, void *pUser)
     }
     else
     {
-        if(endPos == std::string::npos)
-            emit self->updateProgressMessageSignal(QString::fromStdString(msg));
+        emit self->updateProgressMessageSignal(QString::fromStdString(msg));
         emit self->writeToConsoleSignal(QString::fromStdString(msg));
     }
 }
@@ -1208,10 +1197,9 @@ void MainWindow::finishedSolve()
 {
     // get the return value of the QtConcurrent::run() function
     int result = futureWatcher->future().result();
-    solveProgress.reset();
 
     disconnect(progressDialog, SIGNAL(canceled()), this, SLOT(cancelSolve()));
-    if (result == 1 && !progressDialog->wasCanceled())
+    if(solveProgress.finish(result, progressDialog->wasCanceled()))
     {
         writeToConsole("Finished with simulations", Qt::darkGreen);
         if (ui->mapVisualizationCheckBox->isChecked())

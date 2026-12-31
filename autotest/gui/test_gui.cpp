@@ -67,6 +67,40 @@ private slots:
       QCOMPARE(progress.update(0, 100), -1);
   }
 
+  void solverMessages()
+  {
+      SolveProgress progress;
+      progress.reset(1);
+      QVERIFY(!SolveProgress::parse("Run 0: (refineMesh) 99% complete..."));
+      QVERIFY(!SolveProgress::parse("Run 0: (moveDynamicMesh) 100% complete..."));
+      QVERIFY(!SolveProgress::parse("Run 0: (solver) bad% complete..."));
+      const auto foam = SolveProgress::parse("Run 0: (solver) 42% complete...");
+      QVERIFY(foam);
+      QCOMPARE(progress.update(foam->run, foam->percent), 42);
+      const auto mass = SolveProgress::parse("Run 0: Solver: 100% complete");
+      QVERIFY(mass);
+      QCOMPARE(progress.update(mass->run, mass->percent), 99);
+      const auto matching = SolveProgress::parse("Run 2: Solver (matching): 85% complete");
+      QVERIFY(matching);
+      QCOMPARE(matching->run, 2);
+      QCOMPARE(matching->percent, 85);
+  }
+
+  void solveCompletion()
+  {
+      SolveProgress progress;
+      for(int result : {0, NINJA_E_OTHER, NINJA_E_CANCELLED, 1})
+      {
+          for(bool canceled : {false, true})
+          {
+              progress.reset(1);
+              QCOMPARE(progress.update(0, 100), 99);
+              QCOMPARE(progress.finish(result, canceled), result == 1 && !canceled);
+              QCOMPARE(progress.update(0, 100), -1);
+          }
+      }
+  }
+
   void surfaceDownload() {
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QTemporaryDir dir;
