@@ -36,6 +36,7 @@ set(TEST_SOURCES test_main.cpp
                  test_timezone.cpp
                  test_init.cpp
                  test_huvw_copy.cpp
+                 test_simulation_failure.cpp
                  test_input_points.cpp
                  test_buffer_grid.cpp
                  test_ninjaunits.cpp
@@ -64,6 +65,9 @@ add_executable(test_main ${TEST_SOURCES})
 target_link_libraries(test_main PRIVATE ninja Boost::unit_test_framework)
 
 enable_testing()
+
+add_test(NAME test_simulation_failure COMMAND test_main --run_test=simulation_failure)
+set_tests_properties(test_simulation_failure PROPERTIES ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
 
 add_test(NAME test_station_inputs COMMAND test_main --run_test=station_inputs)
 set_tests_properties(test_station_inputs PROPERTIES LABELS map ENVIRONMENT "WINDNINJA_DATA=${PROJECT_SOURCE_DIR}/data")
