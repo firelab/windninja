@@ -35,8 +35,8 @@
         <file alias="wn-icon.png">images/icons/wn-icon.png</file>
         <file alias="date_time_zonespec.csv">data/date_time_zonespec.csv</file>
 
-        <file alias="map/vendor/jszip.min.js">src/gui/map/leaflet/jszip/jszip.min.js</file>
-        <file alias="map/vendor/flatgeobuf-geojson.min.js">src/gui/map/leaflet/flatGeoBuf/flatgeobuf-geojson.min.js</file>
+        <file alias="map/vendor/jszip.min.js">src/gui/map/vendor/jszip.min.js</file>
+        <file alias="map/vendor/flatgeobuf-geojson.min.js">src/gui/map/vendor/flatgeobuf-geojson.min.js</file>
         <file alias="map/index.html">src/gui/map/preview.html</file>
         <file alias="map/js/stationUrl.js">src/gui/map/js/stationUrl.js</file>
         <file alias="map/js/stationHistory.js">src/gui/map/js/stationHistory.js</file>

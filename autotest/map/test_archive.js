@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
-const JSZip = require('../../src/gui/map/leaflet/jszip/jszip.min.js');
-const flatgeobuf = require('../../src/gui/map/leaflet/flatGeoBuf/flatgeobuf-geojson.min.js');
+const JSZip = require('../../src/gui/map/vendor/jszip.min.js');
+const flatgeobuf = require('../../src/gui/map/vendor/flatgeobuf-geojson.min.js');
 const {viewer} = require('./viewer');
 const {readWindFile, applyWindScale} = viewer(['windField', 'windLegend', 'windPreview'], {JSZip, flatgeobuf});
 
